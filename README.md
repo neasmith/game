@@ -13,12 +13,12 @@ You lead a squad down a road. The squad shoots on its own; you drag it left and 
 
 ## Status
 
-Stage 0 of 5, setup. The project opens and shows a test scene. No gameplay yet.
+Stage 0 (setup) is done: the test scene runs on Mac and on a real iPhone. Next is stage 1, the prototype. No gameplay yet.
 
 | Stage | What | State |
 |---|---|---|
-| 0 | Setup: engine, repository, empty project | in progress |
-| 1 | Prototype on simple shapes: move, shoot, enemies, restart | — |
+| 0 | Setup: engine, repository, empty project | done |
+| 1 | Prototype on simple shapes: move, shoot, enemies, restart | next |
 | 2 | Number gates, growing squad, score | — |
 | 3 | Balance | — |
 | 4 | Look and sound | — |
@@ -40,3 +40,5 @@ Stage 0 of 5, setup. The project opens and shows a test scene. No gameplay yet.
 
 - `project.godot` — project settings
 - `scenes/main.tscn` — main scene
+- `icon.svg` — placeholder app icon
+- `export_presets.cfg` — iOS export settings
