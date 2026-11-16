@@ -1,0 +1,11 @@
+# Godot 4: кэш редактора, создаётся заново при открытии проекта
+.godot/
+
+# Сборки и экспорт
+/build/
+/export/
+*.ipa
+*.xcarchive
+
+# macOS
+.DS_Store
