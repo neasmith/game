@@ -55,6 +55,7 @@ var _over_best: Label
 var _over_stats: Array[Label] = []
 var _over_buttons: Control
 
+var _flash: ColorRect
 var _sound_buttons: Array[Button] = []
 var _vibration_buttons: Array[Button] = []
 var _sound_on := true
@@ -73,6 +74,11 @@ func setup() -> void:
 	for screen in [hud, menu, pause_menu, over_menu]:
 		add_child(screen)
 		screen.visible = false
+	_flash = ColorRect.new()
+	_flash.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_flash.color = Color(1, 1, 1, 0)
+	add_child(_flash)
 
 
 func _process(delta: float) -> void:
@@ -364,6 +370,12 @@ func banner(title: String, subtitle := "", color := Color.WHITE, hold := 1.4) ->
 	_banner_tween.tween_property(column, "modulate:a", 0.0, 0.35)
 
 
+## Вспышка на весь экран (бомба, победа над боссом).
+func flash(color: Color, strength := 0.6) -> void:
+	_flash.color = Color(color.r, color.g, color.b, strength)
+	create_tween().tween_property(_flash, "color:a", 0.0, 0.35)
+
+
 func show_hint(text: String) -> void:
 	_hint_label.text = text
 	_hint.visible = true
@@ -414,7 +426,7 @@ func _build_menu() -> Control:
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(subtitle)
 	column.add_child(_spacer(24))
-	var tagline := _label("Без рекламы. Честно.", 48, false, Color.WHITE, 10)
+	var tagline := _label("Без рекламы. Честно.", 50, false, Color.WHITE, 16)
 	tagline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(tagline)
 	column.add_child(_spacer(30))
@@ -423,7 +435,7 @@ func _build_menu() -> Control:
 	column.add_child(_menu_best)
 	root.add_child(column)
 
-	var tap_column := _center_column(0.62)
+	var tap_column := _center_column(0.5)
 	_tap_label = _label("Коснись, чтобы начать", 66)
 	_tap_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tap_column.add_child(_tap_label)
@@ -457,7 +469,7 @@ func _on_menu_input(event: InputEvent) -> void:
 func _build_pause() -> Control:
 	var root := _screen()
 	root.add_child(_dim())
-	var column := _center_column(0.5, 30)
+	var column := _center_column(0.4, 30)
 	column.offset_top = -420
 	column.offset_bottom = 420
 	var title := _label("ПАУЗА", 120)

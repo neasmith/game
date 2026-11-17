@@ -34,6 +34,7 @@ var _helmet: MultiMesh
 var _gun: MultiMesh
 var _label: Label3D
 var _label_pulse := 0.0
+var _label_tint := Color.WHITE
 
 
 func setup(game_ref, balance_ref: Balance) -> void:
@@ -103,6 +104,11 @@ func reset(start_count: int) -> void:
 # ---------- численность ----------
 
 func set_count(value: int) -> void:
+	# Число над отрядом вспыхивает: зелёным при пополнении, красным при потерях.
+	if value > count:
+		_label_tint = Style.GOOD
+	elif value < count:
+		_label_tint = Style.BAD
 	count = maxi(value, 0)
 	_visible = mini(count, MAX_VISIBLE)
 	_rebuild_formation()
@@ -113,6 +119,10 @@ func set_count(value: int) -> void:
 
 func add(amount: int) -> void:
 	set_count(count + amount)
+
+
+func set_label_visible(on: bool) -> void:
+	_label.visible = on
 
 
 func columns() -> int:
@@ -217,4 +227,5 @@ func animate(delta: float) -> void:
 		_gun.set_instance_transform(i, Transform3D(Basis.IDENTITY, o + Vector3(GUN_X, GUN_Y + bob, -0.18 + recoil)))
 	_label_pulse = maxf(0.0, _label_pulse - delta * 4.0)
 	_label.scale = Vector3.ONE * (1.0 + 0.25 * _label_pulse)
+	_label.modulate = Color.WHITE.lerp(_label_tint, _label_pulse)
 	_label.position.z = (ceili(float(_visible) / columns()) - 1) * SPACING * 0.5

@@ -102,7 +102,24 @@ func _ready() -> void:
 	ui.vibration_toggled.connect(_on_vibration_toggled)
 
 	sound.start_music()
+	_fit_camera()
+	get_viewport().size_changed.connect(_fit_camera)
 	enter_menu()
+
+
+## Наклон камеры подбирается под пропорции экрана: на любом телефоне отряд
+## стоит примерно на 74% высоты, а над ним видно дорогу и небо под HUD.
+func _fit_camera() -> void:
+	var size := get_viewport().get_visible_rect().size
+	if size.x <= 0.0:
+		return
+	var aspect := size.y / size.x
+	var half_v := atan(tan(deg_to_rad(camera.fov * 0.5)) * aspect)
+	var target := Vector3(0.0, 0.6, 0.5)
+	var to_target := target - camera.position
+	var below := atan2(-to_target.y, -to_target.z)
+	var offset := atan(0.48 * tan(half_v))
+	camera.rotation = Vector3(-(below - offset), 0.0, 0.0)
 
 
 # ---------- состояния ----------
@@ -113,6 +130,7 @@ func enter_menu() -> void:
 	_clear_world()
 	squad.reset(balance.start_count)
 	squad.running = false
+	squad.set_label_visible(false)
 	ui.show_menu(save.best_distance)
 	sound.set_muffled(true)
 
@@ -126,6 +144,7 @@ func start_run(seed_value := -1) -> void:
 	_clear_world()
 	squad.reset(balance.start_count)
 	squad.running = true
+	squad.set_label_visible(true)
 	level = 0
 	phase = Phase.ACTIVE
 	phase_time = 0.0
@@ -158,6 +177,7 @@ func pause() -> void:
 	_click()
 	state = State.PAUSED
 	Engine.time_scale = 1.0
+	squad.set_label_visible(false)
 	ui.show_pause()
 	sound.set_muffled(true)
 
@@ -167,6 +187,7 @@ func resume() -> void:
 		return
 	_click()
 	state = State.PLAYING
+	squad.set_label_visible(true)
 	ui.hide_pause()
 	sound.set_muffled(false)
 
@@ -202,6 +223,7 @@ func _game_over() -> void:
 
 func _show_results(data: Dictionary) -> void:
 	if state == State.OVER:
+		squad.set_label_visible(false)
 		ui.show_game_over(data)
 
 
@@ -436,6 +458,7 @@ func _apply_upgrade(reward: int) -> void:
 		Lanes.Reward.BOMB:
 			enemies.blast(balance.bomb_damage * balance.enemy_hp_at(level), 0.15)
 			effects.shake(0.55)
+			ui.flash(Color(1.0, 0.95, 0.85), 0.7)
 			sound.play("bomb")
 			_vibrate(70)
 		Lanes.Reward.REINFORCE:
@@ -534,6 +557,7 @@ func _boss_defeated(pos: Vector3) -> void:
 		upgrades_taken += 1
 		subtitle += " · %s +1" % Lanes.REWARD_NAMES[reward]
 	ui.banner("БОСС ПОВЕРЖЕН!", subtitle, Style.GOLD, 1.8)
+	ui.flash(Style.GOLD, 0.45)
 	effects.burst(pos + Vector3(0.0, 1.0, 0.0), Style.GOLD, 60, 7.0, 0.16, 8.0, 1.1)
 	effects.shake(0.7)
 	sound.play("boss_die")
