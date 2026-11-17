@@ -13,14 +13,14 @@ You lead a squad down a road. The squad shoots on its own; you drag it left and 
 
 ## Status
 
-Stage 1, prototype on simple shapes. You can drag the squad, it shoots on its own, enemies walk down the right lane, and the run ends when one gets through. Number gates and a growing squad come next.
+Playable prototype on simple shapes. The squad grows and shrinks, number gates can be shot to improve them, enemies cost you soldiers, and the best score is saved. Next: balance.
 
 | Stage | What | State |
 |---|---|---|
 | 0 | Setup: engine, repository, empty project | done |
-| 1 | Prototype on simple shapes: move, shoot, enemies, restart | in progress |
-| 2 | Number gates, growing squad, score | — |
-| 3 | Balance | — |
+| 1 | Prototype on simple shapes: move, shoot, enemies, restart | done |
+| 2 | Number gates, growing squad, score | done, being tested |
+| 3 | Balance | next |
 | 4 | Look and sound | — |
 | 5 | App Store | — |
 
