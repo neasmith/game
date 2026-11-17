@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <circle cx="64" cy="64" r="58" fill="#22b8cf" stroke="#1a1230" stroke-width="7"/>
+  <circle cx="64" cy="64" r="50" fill="none" stroke="#ffffff" stroke-opacity="0.25" stroke-width="4"/>
+  <line x1="64" y1="104" x2="30.0" y2="40.0" stroke="#1a1230" stroke-width="16" stroke-linecap="round"/>
+  <polyline points="43.8,48.1 30.0,40.0 29.0,56.0" fill="none" stroke="#1a1230" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="64" y1="104" x2="30.0" y2="40.0" stroke="#ffffff" stroke-width="7" stroke-linecap="round"/>
+  <polyline points="43.8,48.1 30.0,40.0 29.0,56.0" fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="64" y1="104" x2="64.0" y2="26.0" stroke="#1a1230" stroke-width="16" stroke-linecap="round"/>
+  <polyline points="72.4,39.6 64.0,26.0 55.6,39.6" fill="none" stroke="#1a1230" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="64" y1="104" x2="64.0" y2="26.0" stroke="#ffffff" stroke-width="7" stroke-linecap="round"/>
+  <polyline points="72.4,39.6 64.0,26.0 55.6,39.6" fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="64" y1="104" x2="98.0" y2="40.0" stroke="#1a1230" stroke-width="16" stroke-linecap="round"/>
+  <polyline points="99.0,56.0 98.0,40.0 84.2,48.1" fill="none" stroke="#1a1230" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="64" y1="104" x2="98.0" y2="40.0" stroke="#ffffff" stroke-width="7" stroke-linecap="round"/>
+  <polyline points="99.0,56.0 98.0,40.0 84.2,48.1" fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
