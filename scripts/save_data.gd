@@ -3,6 +3,9 @@ extends RefCounted
 ## Рекорд, статистика и настройки. Хранятся на устройстве в user://save.cfg.
 
 const PATH := "user://save.cfg"
+## Версия баланса. Когда баланс меняется так, что старые рекорды ничего не значат,
+## число растёт, и рекорды обнуляются. Настройки и пройденное обучение остаются.
+const BALANCE_VERSION := 2
 
 var best_distance := 0
 var best_kills := 0
@@ -18,8 +21,9 @@ static func load_or_new() -> SaveData:
 	var file := ConfigFile.new()
 	if file.load(PATH) != OK:
 		return data
-	data.best_distance = int(file.get_value("best", "distance", 0))
-	data.best_kills = int(file.get_value("best", "kills", 0))
+	if int(file.get_value("best", "balance", 1)) == BALANCE_VERSION:
+		data.best_distance = int(file.get_value("best", "distance", 0))
+		data.best_kills = int(file.get_value("best", "kills", 0))
 	data.runs = int(file.get_value("stats", "runs", 0))
 	data.total_kills = int(file.get_value("stats", "kills", 0))
 	data.sound = bool(file.get_value("settings", "sound", true))
@@ -30,6 +34,7 @@ static func load_or_new() -> SaveData:
 
 func save() -> void:
 	var file := ConfigFile.new()
+	file.set_value("best", "balance", BALANCE_VERSION)
 	file.set_value("best", "distance", best_distance)
 	file.set_value("best", "kills", best_kills)
 	file.set_value("stats", "runs", runs)

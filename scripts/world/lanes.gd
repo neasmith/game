@@ -38,6 +38,8 @@ class Gate:
 	var max_label: Label3D
 	var value := 0.0
 	var top := 0.0
+	## На сколько растёт число за единицу урона.
+	var per_damage := 0.0
 	var shown := -999999
 	var full := false
 	var pulse := 0.0
@@ -123,6 +125,7 @@ func spawn_gate(level: int, z := Geo.SPAWN_Z) -> void:
 	var g := Gate.new()
 	g.top = balance.gate_max_at(level)
 	g.value = -g.top * game.rng.randf_range(0.3, 0.7)
+	g.per_damage = (g.top - g.value) / balance.gate_cost_at(level, game.squad.dps())
 	g.node = Node3D.new()
 	g.node.position = Vector3(Geo.lane_center(Geo.LANE_LEFT), 0.0, z)
 	for side in [-1.0, 1.0]:
@@ -183,8 +186,7 @@ func _pump(g: Gate, damage: float) -> void:
 	if g.full:
 		g.pulse = maxf(g.pulse, 0.3)
 		return
-	var gain := g.top * balance.gate_step * sqrt(damage / balance.base_damage)
-	g.value = minf(g.value + gain, g.top)
+	g.value = minf(g.value + damage * g.per_damage, g.top)
 	g.pulse = 1.0
 	_update_gate(g)
 	game.on_gate_pumped(clampf((g.value + g.top) / (2.0 * g.top), 0.0, 1.0))
@@ -195,7 +197,7 @@ func _pump(g: Gate, damage: float) -> void:
 func spawn_crate(level: int, reward: int, z := Geo.SPAWN_Z) -> void:
 	var c := Crate.new()
 	c.reward = reward
-	c.max_hp = balance.crate_hp_at(level)
+	c.max_hp = balance.crate_hp_at(level, game.squad.upgrade_levels(), game.squad.dps())
 	c.hp = c.max_hp
 	c.node = Node3D.new()
 	c.node.position = Vector3(Geo.lane_center(Geo.LANE_RIGHT), 0.0, z)

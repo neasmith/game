@@ -169,6 +169,11 @@ func visible_count() -> int:
 
 # ---------- улучшения ----------
 
+## Сколько уровней улучшений уже взято (скорострельность, урон, разброс).
+func upgrade_levels() -> int:
+	return fire_rate_level + damage_level + spread_level
+
+
 func fire_rate_mult() -> float:
 	return 1.0 + balance.fire_rate_step * fire_rate_level
 

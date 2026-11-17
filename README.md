@@ -16,7 +16,7 @@ Lead a squad down a three-lane road. Slimes pour down the middle lane; growth ga
 
 - **No ads, no tracking, no third-party SDKs.** No cookie banner, nothing to consent to.
 - **No paywalls and no grind.** All power is earned inside a run; nothing is bought between runs.
-- **If you lose, it is because of how you played.** A bot that stands still dies in half a minute; good play lasts many minutes.
+- **If you lose, it is because of how you played.** It is hard on purpose: a bot that stands still dies in about 40 seconds, one that only shoots lasts a minute, and good play lasts a few minutes. Danger starts in the first minute.
 - **Easy to start, hard to master.**
 
 ## How it plays
@@ -29,8 +29,9 @@ Lead a squad down a three-lane road. Slimes pour down the middle lane; growth ga
 
 - **Every soldier shoots.** Up to 40 are drawn; beyond that each bullet carries more damage and gets bigger.
 - **Slimes:** normal; fast (zigzags); heavy (pops into three); and a crowned **boss** at the end of every third wave.
-- **Waves** last 24 s and end with a short calm. Each wave has a flavour: mixed, swarm, heavy or lines.
-- The boss is always a real fight: its health scales with your squad's firepower.
+- **Gates and crates cost firepower.** Each one takes a set amount of your squad's fire (at least a second for a gate and three for a crate, and crates get pricier with every upgrade you own). A big squad can't take everything for free: you choose what is worth it.
+- **Waves** last 20 s and end with a short calm. Each wave has a flavour: mixed, swarm, heavy or lines. Slimes get 50% tougher every wave.
+- The boss is always a real fight: its health scales with your squad's firepower. A boss that gets through takes soldiers like any slime, by the health it has left, so it usually ends the run.
 - Score is distance; the best distance is saved on the device.
 
 ## Tech
@@ -73,13 +74,28 @@ assets/                   fonts, SVG icons, generated sounds
 
 ## Balance bot
 
-`tools/balance_bot.gd` plays the game faster than real time in five styles and reports how long each survives:
+`tools/balance_bot.gd` plays the game faster than real time and reports how long each play style survives:
 
 ```
-godot --headless --fixed-fps 30 --path . --script tools/balance_bot.gd -- idle,fighter,left,right,smart 5
+godot --headless --fixed-fps 30 --path . --script tools/balance_bot.gd -- idle,fighter,left,right,smart,human 8
 ```
 
-Any balance number can be overridden for an experiment: `... -- smart 5 enemy_hp_growth=1.3 gate_max=8`.
+| Style | What it does | Median life |
+|---|---|---|
+| idle | stands in the middle | 43 s |
+| right | stays in the crate lane | 20 s |
+| left | stays in the gate lane | 30 s |
+| fighter | only shoots slimes | 60 s |
+| human | plays like smart, but with a 0.3 s reaction, a slower finger and aim error | 164 s (58–282) |
+| smart | fights, grows and powers up with instant reactions | 251 s (200–294) |
+
+Any balance number can be overridden for an experiment: `... -- smart 5 enemy_hp_growth=1.4 gate_max=6`.
+
+`trace` mode prints a single run wave by wave — squad size, firepower, pressure (slime health arriving per second of full fire), soldiers lost, upgrades and where the fire went:
+
+```
+godot --headless --fixed-fps 30 --path . --script tools/balance_bot.gd -- trace human 1001
+```
 
 ## Sound
 

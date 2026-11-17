@@ -10,6 +10,10 @@ const Y := 0.5
 
 var balance: Balance
 var n := 0
+## Статистика забега: сколько урона выпущено, сколько попало в слизней и в боковые полосы.
+var fired_damage := 0.0
+var enemy_damage := 0.0
+var side_damage := 0.0
 var _x := PackedFloat32Array()
 var _z := PackedFloat32Array()
 var _vx := PackedFloat32Array()
@@ -47,6 +51,9 @@ func setup(balance_ref: Balance) -> void:
 
 func reset() -> void:
 	n = 0
+	fired_damage = 0.0
+	enemy_damage = 0.0
+	side_damage = 0.0
 	_multimesh.visible_instance_count = 0
 
 
@@ -57,6 +64,7 @@ func spawn(x: float, z: float, vx: float, damage: float) -> void:
 	_z[n] = z
 	_vx[n] = vx
 	_damage[n] = damage
+	fired_damage += damage
 	# Пуля сильнее обычной — крупнее.
 	_size[n] = clampf(1.0 + 0.3 * log(maxf(damage / balance.base_damage, 1.0)) / log(2.0), 1.0, 2.6)
 	n += 1
@@ -79,8 +87,12 @@ func process(delta: float, enemies: Enemies, lanes: Lanes) -> void:
 		if not gone:
 			if lane == Geo.LANE_CENTER:
 				gone = enemies.hit_test(new_x, old_z, new_z, _damage[i])
+				if gone:
+					enemy_damage += _damage[i]
 			else:
 				gone = lanes.hit_test(lane, new_x, old_z, new_z, _damage[i])
+				if gone:
+					side_damage += _damage[i]
 		if gone:
 			n -= 1
 			_x[i] = _x[n]

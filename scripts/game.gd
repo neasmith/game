@@ -35,6 +35,8 @@ var kills := 0
 var bosses := 0
 var max_squad := 0
 var upgrades_taken := 0
+## Сколько бойцов забрали дошедшие слизни.
+var lost := 0
 
 var _group_timer := 0.0
 var _side_timer := 0.0
@@ -155,6 +157,7 @@ func start_run(seed_value := -1) -> void:
 	bosses = 0
 	max_squad = squad.count
 	upgrades_taken = 0
+	lost = 0
 	_group_timer = 1.6
 	_side_timer = 2.2
 	_side_turn = 0
@@ -353,7 +356,7 @@ func _start_boss() -> void:
 
 
 func _spawn_group() -> void:
-	var size := mini(1 + int(level * balance.group_size_growth), balance.group_size_max)
+	var size := mini(balance.group_size + int(level * balance.group_size_growth), balance.group_size_max)
 	var lane_half := Geo.WALL_X - 0.4
 	match flavor:
 		Flavor.SWARM:
@@ -480,11 +483,11 @@ func on_enemy_killed(kind: int, pos: Vector3, radius: float, color: Color) -> vo
 		effects.shake(0.12)
 
 
-func on_breach(kind: int, hp_left: float, pos: Vector3, radius: float, color: Color) -> void:
+func on_breach(_kind: int, hp_left: float, pos: Vector3, radius: float, color: Color) -> void:
+	# Босс считается так же, как все: почти добитый босс оставляет шанс выжить.
 	var loss := maxi(1, ceili(hp_left / balance.soldier_value_at(level)))
-	if kind == Enemies.Kind.BOSS:
-		loss = squad.count
 	loss = mini(loss, squad.count)
+	lost += loss
 	squad.add(-loss)
 	effects.splat(Vector3(pos.x, 0.0, 0.3), color, radius)
 	effects.burst(squad.position + Vector3(0.0, 0.3, 0.3), Style.SQUAD, mini(4 + loss * 2, 30), 3.0, 0.09, 4.0, 0.6)

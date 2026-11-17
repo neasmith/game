@@ -42,6 +42,8 @@ var flash := PackedFloat32Array()
 var dead := PackedByteArray()
 ## Номер босса в массивах или -1.
 var boss := -1
+## Сколько жизни обычных слизней появилось с начала забега (для бота и статистики).
+var spawned_hp := 0.0
 
 var _bin_items := PackedInt32Array()
 var _bin_count := PackedInt32Array()
@@ -144,6 +146,7 @@ func _make_crown() -> Node3D:
 func reset() -> void:
 	n = 0
 	boss = -1
+	spawned_hp = 0.0
 	_crown.visible = false
 	_body.visible_instance_count = 0
 	_eyes.visible_instance_count = 0
@@ -175,6 +178,8 @@ func spawn(k: int, x: float, z: float, level: int, hp_scale := 1.0, min_hp := 0.
 	dead[i] = 0
 	if k == Kind.BOSS:
 		boss = i
+	else:
+		spawned_hp += life
 	return i
 
 
