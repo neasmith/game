@@ -1,7 +1,7 @@
 class_name Scenery
 extends Node3D
-## Окружение: дорога из трёх полос, стенки, бегущие полосы и бордюры,
-## деревья, кусты и камни по сторонам.
+## Окружение: дорога (три полосы со стенками или одна широкая), бегущие полосы
+## и бордюры, деревья, кусты и камни по сторонам.
 ##
 ## Движение создаётся двумя приёмами:
 ##   полосы, бордюры и газон лежат на одном узле, который сдвигается
@@ -20,6 +20,11 @@ var rng := RandomNumberGenerator.new()
 var _scroll := 0.0
 var _belt: Node3D
 var _tiles: Array[Node3D] = []
+## Части дороги для режимов: «три полосы» и «одна полоса».
+var _lanes_static: Node3D
+var _road_static: Node3D
+var _lanes_belt: Node3D
+var _road_belt: Node3D
 
 
 func setup() -> void:
@@ -34,6 +39,13 @@ func setup() -> void:
 		add_child(tile)
 		_tiles.append(tile)
 		_plant(tile)
+
+
+func set_lanes(on: bool) -> void:
+	_lanes_static.visible = on
+	_lanes_belt.visible = on
+	_road_static.visible = not on
+	_road_belt.visible = not on
 
 
 func process(delta: float, speed: float) -> void:
@@ -60,16 +72,21 @@ func _build_static() -> void:
 	var length := ROAD_FROM - ROAD_TO
 	var center_z := (ROAD_FROM + ROAD_TO) * 0.5
 	var side_width := Geo.ROAD_HALF - Geo.WALL_X
-	_box(Vector3(Geo.WALL_X * 2.0, 0.1, length), Vector3(0.0, -0.05, center_z), Style.ROAD, 0.9)
-	_box(Vector3(side_width, 0.1, length), Vector3(Geo.lane_center(Geo.LANE_LEFT), -0.05, center_z), Style.LANE_GROW, 0.9)
-	_box(Vector3(side_width, 0.1, length), Vector3(Geo.lane_center(Geo.LANE_RIGHT), -0.05, center_z), Style.LANE_POWER, 0.9)
+	_lanes_static = Node3D.new()
+	add_child(_lanes_static)
+	_road_static = Node3D.new()
+	add_child(_road_static)
+	_box(_road_static, Vector3(Geo.ROAD_HALF * 2.0, 0.1, length), Vector3(0.0, -0.05, center_z), Style.ROAD, 0.9)
+	_box(_lanes_static, Vector3(Geo.WALL_X * 2.0, 0.1, length), Vector3(0.0, -0.05, center_z), Style.ROAD, 0.9)
+	_box(_lanes_static, Vector3(side_width, 0.1, length), Vector3(Geo.lane_center(Geo.LANE_LEFT), -0.05, center_z), Style.LANE_GROW, 0.9)
+	_box(_lanes_static, Vector3(side_width, 0.1, length), Vector3(Geo.lane_center(Geo.LANE_RIGHT), -0.05, center_z), Style.LANE_POWER, 0.9)
 
 	# Стенки между полосами и столбики там, где они кончаются.
 	var wall_length := Geo.WALL_END_Z - ROAD_TO
 	var wall_z := (Geo.WALL_END_Z + ROAD_TO) * 0.5
 	var wall_color := Color(0.96, 0.96, 1.0)
 	for side in [-1.0, 1.0]:
-		_box(Vector3(Geo.WALL_HALF * 2.0, 0.42, wall_length), Vector3(side * Geo.WALL_X, 0.21, wall_z), wall_color, 0.5)
+		_box(_lanes_static, Vector3(Geo.WALL_HALF * 2.0, 0.42, wall_length), Vector3(side * Geo.WALL_X, 0.21, wall_z), wall_color, 0.5)
 		var cap := MeshInstance3D.new()
 		var cap_mesh := CylinderMesh.new()
 		cap_mesh.top_radius = 0.14
@@ -78,17 +95,17 @@ func _build_static() -> void:
 		cap_mesh.material = Style.material(Color(1.0, 0.45, 0.35), 0.5)
 		cap.mesh = cap_mesh
 		cap.position = Vector3(side * Geo.WALL_X, 0.275, Geo.WALL_END_Z)
-		add_child(cap)
+		_lanes_static.add_child(cap)
 
 
-func _box(size: Vector3, pos: Vector3, color: Color, roughness: float) -> MeshInstance3D:
+func _box(parent: Node3D, size: Vector3, pos: Vector3, color: Color, roughness: float) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
 	var mesh := BoxMesh.new()
 	mesh.size = size
 	mesh.material = Style.material(color, roughness)
 	node.mesh = mesh
 	node.position = pos
-	add_child(node)
+	parent.add_child(node)
 	return node
 
 
@@ -97,6 +114,8 @@ func _box(size: Vector3, pos: Vector3, color: Color, roughness: float) -> MeshIn
 func _build_belt() -> void:
 	var stripes: Array[Transform3D] = []
 	var stripe_colors: Array[Color] = []
+	var road_stripes: Array[Transform3D] = []
+	var road_colors: Array[Color] = []
 	var curbs: Array[Transform3D] = []
 	var curb_colors: Array[Color] = []
 	var lawn: Array[Transform3D] = []
@@ -112,6 +131,13 @@ func _build_belt() -> void:
 			for lane in [Geo.LANE_LEFT, Geo.LANE_RIGHT]:
 				stripes.append(Transform3D(Basis.from_scale(Vector3(side_width - 0.3, 1.0, 0.45)), Vector3(Geo.lane_center(lane), 0.006, z)))
 				stripe_colors.append((Style.LANE_GROW if lane == Geo.LANE_LEFT else Style.LANE_POWER).lightened(0.12))
+			road_stripes.append(Transform3D(Basis.from_scale(Vector3(Geo.ROAD_HALF * 2.0 - 0.4, 1.0, 0.45)), Vector3(0.0, 0.006, z)))
+			road_colors.append(Style.ROAD.lightened(0.1))
+		# На широкой дороге — пунктир вдоль краёв.
+		if index % 2 == 0:
+			for side in [-1.0, 1.0]:
+				road_stripes.append(Transform3D(Basis.from_scale(Vector3(0.12, 1.0, 0.9)), Vector3(side * (Geo.ROAD_HALF - 0.35), 0.007, z)))
+				road_colors.append(Style.ROAD.lightened(0.22))
 		# Бордюры: красный — белый через метр.
 		for side in [-1.0, 1.0]:
 			curbs.append(Transform3D(Basis.from_scale(Vector3(0.3, 0.12, 0.98)), Vector3(side * (Geo.ROAD_HALF + 0.15), 0.06, z - 0.5)))
@@ -123,7 +149,10 @@ func _build_belt() -> void:
 		z -= 1.0
 		index += 1
 
-	_belt.add_child(_multimesh_node(_flat_box(), stripes, stripe_colors))
+	_lanes_belt = _multimesh_node(_flat_box(), stripes, stripe_colors)
+	_belt.add_child(_lanes_belt)
+	_road_belt = _multimesh_node(_flat_box(), road_stripes, road_colors)
+	_belt.add_child(_road_belt)
 	var curb_mesh := BoxMesh.new()
 	curb_mesh.material = Style.instance_color_material(0.6)
 	_belt.add_child(_multimesh_node(curb_mesh, curbs, curb_colors))

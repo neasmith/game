@@ -1,7 +1,8 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=7 format=3]
 
 [ext_resource type="Script" path="res://scripts/game.gd" id="1_game"]
 [ext_resource type="Resource" path="res://data/balance.tres" id="2_balance"]
+[ext_resource type="Resource" path="res://data/balance_road.tres" id="3_balance_road"]
 
 [sub_resource type="ProceduralSkyMaterial" id="sky_material"]
 sky_top_color = Color(0.22, 0.45, 0.92, 1)
@@ -33,7 +34,8 @@ fog_depth_end = 88.0
 
 [node name="Main" type="Node3D"]
 script = ExtResource("1_game")
-balance = ExtResource("2_balance")
+balance_lanes = ExtResource("2_balance")
+balance_road = ExtResource("3_balance_road")
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("environment")

@@ -25,7 +25,6 @@ var _buffer := PackedFloat32Array()
 
 func setup(balance_ref: Balance) -> void:
 	balance = balance_ref
-	# Packed-массивы передаются по значению, поэтому каждый размечаем отдельно.
 	_x.resize(CAPACITY)
 	_z.resize(CAPACITY)
 	_vx.resize(CAPACITY)
@@ -70,7 +69,9 @@ func spawn(x: float, z: float, vx: float, damage: float) -> void:
 	n += 1
 
 
-func process(delta: float, enemies: Enemies, lanes: Lanes) -> void:
+## В режиме «три полосы» пули в боковых полосах бьют панели и ящики (lanes),
+## в режиме «одна полоса» — сначала врагов, а за ними двери (doors).
+func process(delta: float, enemies: Enemies, lanes: Lanes, doors: Doors) -> void:
 	var step := balance.bullet_speed * delta
 	var i := 0
 	while i < n:
@@ -80,7 +81,7 @@ func process(delta: float, enemies: Enemies, lanes: Lanes) -> void:
 		var new_x := old_x + _vx[i] * delta
 		var lane := Geo.lane_of(new_x)
 		var gone := new_z < Geo.BULLET_END_Z or absf(new_x) > Geo.ROAD_HALF
-		if not gone and new_z <= Geo.WALL_END_Z:
+		if not gone and Geo.walls and new_z <= Geo.WALL_END_Z:
 			# Стенка: пуля летит прямо в неё или перелетает через неё на другую полосу.
 			if absf(absf(new_x) - Geo.WALL_X) < Geo.WALL_HALF or lane != Geo.lane_of(old_x):
 				gone = true
@@ -89,6 +90,10 @@ func process(delta: float, enemies: Enemies, lanes: Lanes) -> void:
 				gone = enemies.hit_test(new_x, old_z, new_z, _damage[i])
 				if gone:
 					enemy_damage += _damage[i]
+				elif not Geo.walls:
+					gone = doors.hit_test(new_x, old_z, new_z, _damage[i])
+					if gone:
+						side_damage += _damage[i]
 			else:
 				gone = lanes.hit_test(lane, new_x, old_z, new_z, _damage[i])
 				if gone:

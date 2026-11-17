@@ -10,6 +10,9 @@ signal restart_requested
 signal menu_requested
 signal sound_toggled(on: bool)
 signal vibration_toggled(on: bool)
+signal mode_selected(mode: int)
+signal purchase_requested(item_id: String)
+signal shop_opened
 
 const BLUE := Color(0.42, 0.68, 1.0)
 const PURPLE := Color(0.78, 0.52, 1.0)
@@ -18,8 +21,13 @@ const PRIMARY := Color(0.24, 0.55, 1.0)
 const SECONDARY := Color(1.0, 1.0, 1.0, 0.16)
 
 const ICONS := [
-	"fire_rate", "damage", "spread", "bomb", "squad", "slime", "crown", "distance",
+	"fire_rate", "damage", "spread", "squad", "slime", "crown", "distance", "coin", "door",
 	"pause", "sound_on", "sound_off", "vibration_on", "vibration_off",
+]
+const MODE_TITLES := ["ТРИ ПОЛОСЫ", "ОДНА ПОЛОСА"]
+const MODE_HINTS := [
+	"Слева панели роста, справа ящики, в центре враги",
+	"Враги и двери по всей дороге. Отряд делится",
 ]
 
 var hud: Control
@@ -47,11 +55,19 @@ var _shown_distance := -1
 
 var _menu_best: Label
 var _tap_label: Label
+var _menu_coins: Label
+var _mode_buttons: Array[Button] = []
+var _mode_hint: Label
+var _shop: Control
+var _shop_panel: PanelContainer
+var _shop_coins: Label
+var _shop_rows := {}
 
 var _over_panel: PanelContainer
 var _over_title: Label
 var _over_distance: Label
 var _over_best: Label
+var _over_coins: Label
 var _over_stats: Array[Label] = []
 var _over_buttons: Control
 
@@ -83,7 +99,7 @@ func setup() -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
-	if menu.visible:
+	if menu.visible and not _shop.visible:
 		_tap_label.modulate.a = 0.55 + 0.45 * sin(_time * 3.2)
 
 
@@ -370,7 +386,7 @@ func banner(title: String, subtitle := "", color := Color.WHITE, hold := 1.4) ->
 	_banner_tween.tween_property(column, "modulate:a", 0.0, 0.35)
 
 
-## Вспышка на весь экран (бомба, победа над боссом).
+## Вспышка на весь экран (победа над боссом, дошедший босс).
 func flash(color: Color, strength := 0.6) -> void:
 	_flash.color = Color(color.r, color.g, color.b, strength)
 	create_tween().tween_property(_flash, "color:a", 0.0, 0.35)
@@ -410,7 +426,7 @@ func _build_menu() -> Control:
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(shade)
 
-	# Касание в любом месте экрана начинает забег.
+	# Касание в любом свободном месте экрана начинает забег.
 	var catcher := Control.new()
 	catcher.set_anchors_preset(Control.PRESET_FULL_RECT)
 	catcher.gui_input.connect(_on_menu_input)
@@ -429,27 +445,78 @@ func _build_menu() -> Control:
 	var tagline := _label("Без рекламы. Честно.", 50, false, Color.WHITE, 16)
 	tagline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(tagline)
-	column.add_child(_spacer(30))
-	_menu_best = _label("", 56, true, Style.GOLD, 12)
-	_menu_best.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	column.add_child(_menu_best)
 	root.add_child(column)
 
-	var tap_column := _center_column(0.5)
+	root.add_child(_coin_box())
+
+	var tap_column := _center_column(0.41)
 	_tap_label = _label("Коснись, чтобы начать", 66)
 	_tap_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tap_column.add_child(_tap_label)
 	root.add_child(tap_column)
 
-	var toggles := _toggle_row()
-	toggles.anchor_left = 0.0
-	toggles.anchor_right = 1.0
-	toggles.anchor_top = 1.0
-	toggles.anchor_bottom = 1.0
-	toggles.offset_top = -190 - _safe_bottom
-	toggles.offset_bottom = -70 - _safe_bottom
-	root.add_child(toggles)
+	# Выбор режима и рекорд в нём.
+	var modes := _center_column(0.5, 18)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 24)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for i in MODE_TITLES.size():
+		var button := _button(MODE_TITLES[i], false)
+		button.custom_minimum_size = Vector2(450, 120)
+		button.add_theme_font_size_override("font_size", 46)
+		button.pressed.connect(func(): mode_selected.emit(i))
+		row.add_child(button)
+		_mode_buttons.append(button)
+	modes.add_child(row)
+	_mode_hint = _label("", 40, false, Color(1, 1, 1, 0.9), 10)
+	_mode_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	modes.add_child(_mode_hint)
+	_menu_best = _label("", 56, true, Style.GOLD, 12)
+	_menu_best.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	modes.add_child(_menu_best)
+	root.add_child(modes)
+
+	var bottom := VBoxContainer.new()
+	bottom.anchor_left = 0.0
+	bottom.anchor_right = 1.0
+	bottom.anchor_top = 1.0
+	bottom.anchor_bottom = 1.0
+	bottom.offset_top = -420 - _safe_bottom
+	bottom.offset_bottom = -60 - _safe_bottom
+	bottom.alignment = BoxContainer.ALIGNMENT_END
+	bottom.add_theme_constant_override("separation", 40)
+	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var shop_button := _button("МАГАЗИН", true)
+	shop_button.icon = _icons["coin"]
+	shop_button.add_theme_constant_override("icon_max_width", 70)
+	shop_button.add_theme_constant_override("h_separation", 20)
+	shop_button.pressed.connect(open_shop)
+	bottom.add_child(_centered(shop_button))
+	bottom.add_child(_toggle_row())
+	root.add_child(bottom)
+
+	_shop = _build_shop()
+	root.add_child(_shop)
+	_shop.visible = false
 	return root
+
+
+## Монеты в правом верхнем углу.
+func _coin_box() -> Control:
+	var box := HBoxContainer.new()
+	box.anchor_left = 1.0
+	box.anchor_right = 1.0
+	box.offset_left = -420
+	box.offset_right = -44
+	box.offset_top = 44 + _safe_top
+	box.alignment = BoxContainer.ALIGNMENT_END
+	box.add_theme_constant_override("separation", 12)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_menu_coins = _label("0", 64, true, Style.GOLD, 12)
+	box.add_child(_menu_coins)
+	box.add_child(_icon("coin", 84))
+	return box
 
 
 func _spacer(height: float) -> Control:
@@ -462,6 +529,126 @@ func _spacer(height: float) -> Control:
 func _on_menu_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		start_requested.emit()
+
+
+# ---------- магазин ----------
+
+func _build_shop() -> Control:
+	var root := _screen()
+	root.add_child(_dim())
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(center)
+
+	_shop_panel = PanelContainer.new()
+	var panel_style := _style(PANEL, 48)
+	panel_style.content_margin_left = 50
+	panel_style.content_margin_right = 50
+	panel_style.content_margin_top = 44
+	panel_style.content_margin_bottom = 50
+	panel_style.border_color = Color(1, 1, 1, 0.12)
+	panel_style.set_border_width_all(4)
+	_shop_panel.add_theme_stylebox_override("panel", panel_style)
+	center.add_child(_shop_panel)
+
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 22)
+	column.custom_minimum_size = Vector2(900, 0)
+	_shop_panel.add_child(column)
+
+	var title := _label("МАГАЗИН", 92)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(title)
+	var coins := HBoxContainer.new()
+	coins.alignment = BoxContainer.ALIGNMENT_CENTER
+	coins.add_theme_constant_override("separation", 12)
+	_shop_coins = _label("0", 64, true, Style.GOLD, 12)
+	coins.add_child(_shop_coins)
+	coins.add_child(_icon("coin", 76))
+	column.add_child(coins)
+	column.add_child(_spacer(6))
+
+	for item in Meta.ITEMS:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 22)
+		row.add_child(_icon(item.icon, 104))
+		var texts := VBoxContainer.new()
+		texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		texts.custom_minimum_size = Vector2(480, 0)
+		texts.add_theme_constant_override("separation", 2)
+		var name_label := _label(item.name, 46)
+		texts.add_child(name_label)
+		var level_label := _label("", 34, false, Color(1, 1, 1, 0.85), 0)
+		level_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		level_label.custom_minimum_size = Vector2(480, 0)
+		texts.add_child(level_label)
+		var effect_label := _label("", 34, false, Color(0.7, 1.0, 0.75), 0)
+		effect_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		effect_label.custom_minimum_size = Vector2(480, 0)
+		texts.add_child(effect_label)
+		row.add_child(texts)
+		var buy := _button("0", true)
+		buy.custom_minimum_size = Vector2(230, 112)
+		buy.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		buy.add_theme_font_size_override("font_size", 46)
+		buy.icon = _icons["coin"]
+		buy.add_theme_constant_override("icon_max_width", 52)
+		buy.add_theme_constant_override("h_separation", 10)
+		var item_id: String = item.id
+		buy.pressed.connect(func(): purchase_requested.emit(item_id))
+		row.add_child(buy)
+		column.add_child(row)
+		_shop_rows[item_id] = {"level": level_label, "effect": effect_label, "buy": buy}
+
+	var note := _label("Улучшения остаются навсегда. Монеты дают за каждый забег: за метры и за боссов.", 34, false, Color(1, 1, 1, 0.75), 0)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	note.custom_minimum_size = Vector2(880, 0)
+	column.add_child(note)
+	var close := _button("Назад", false)
+	close.pressed.connect(close_shop)
+	column.add_child(_centered(close))
+	return root
+
+
+func open_shop() -> void:
+	_shop.visible = true
+	_shop.modulate.a = 0.0
+	create_tween().tween_property(_shop, "modulate:a", 1.0, 0.2)
+	shop_opened.emit()
+
+
+func close_shop() -> void:
+	_shop.visible = false
+	shop_opened.emit()
+
+
+## info: coins, save — обновить цены, уровни и доступность кнопок.
+func refresh_shop(info: Dictionary) -> void:
+	var save: SaveData = info.save
+	_menu_coins.text = str(save.coins)
+	_shop_coins.text = str(save.coins)
+	for item in Meta.ITEMS:
+		var row: Dictionary = _shop_rows[item.id]
+		var level := save.level(item.id)
+		var maxed := level >= int(item.max)
+		if level > 0:
+			row.level.text = "Уровень %d из %d: %s" % [level, item.max, Meta.describe(item.id, level)]
+		else:
+			row.level.text = "Уровень 0 из %d" % item.max
+		row.effect.text = "Всё куплено" if maxed else "Дальше: %s" % Meta.describe(item.id, level + 1)
+		var buy: Button = row.buy
+		if maxed:
+			buy.text = "МАКС"
+			buy.icon = null
+			buy.disabled = true
+		else:
+			var cost := Meta.price(item.id, level)
+			buy.text = str(cost)
+			buy.icon = _icons["coin"]
+			buy.disabled = false
+			buy.modulate.a = 1.0 if save.coins >= cost else 0.5
 
 
 # ---------- пауза ----------
@@ -542,6 +729,13 @@ func _build_over() -> Control:
 	_over_best = _label("", 44, false, Color(1, 1, 1, 0.8), 0)
 	_over_best.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(_over_best)
+	var coins := HBoxContainer.new()
+	coins.alignment = BoxContainer.ALIGNMENT_CENTER
+	coins.add_theme_constant_override("separation", 12)
+	_over_coins = _label("", 60, true, Style.GOLD, 12)
+	coins.add_child(_over_coins)
+	coins.add_child(_icon("coin", 72))
+	column.add_child(coins)
 	column.add_child(_spacer(18))
 
 	var grid := GridContainer.new()
@@ -576,8 +770,18 @@ func _build_over() -> Control:
 
 # ---------- переключение экранов ----------
 
-func show_menu(best: int) -> void:
+## info: mode, best, coins, save
+func show_menu(info: Dictionary) -> void:
+	var best: int = info.best
+	var current: int = info.mode
 	_menu_best.text = ("Рекорд: %d м" % best) if best > 0 else ""
+	_mode_hint.text = MODE_HINTS[current]
+	for i in _mode_buttons.size():
+		var base := PRIMARY if i == current else SECONDARY
+		_mode_buttons[i].add_theme_stylebox_override("normal", _style(base))
+		_mode_buttons[i].add_theme_stylebox_override("hover", _style(base.lightened(0.12)))
+	refresh_shop(info)
+	_shop.visible = false
 	hud.visible = false
 	pause_menu.visible = false
 	over_menu.visible = false
@@ -607,7 +811,7 @@ func hide_pause() -> void:
 	pause_menu.visible = false
 
 
-## data: distance, best, record, kills, bosses, max_squad, upgrades
+## data: distance, best, record, kills, bosses, max_squad, upgrades, coins, total_coins
 func show_game_over(data: Dictionary) -> void:
 	hide_hint()
 	set_boss(false)
@@ -616,7 +820,8 @@ func show_game_over(data: Dictionary) -> void:
 	_over_title.label_settings.font_color = Style.GOLD if record else Color(1.0, 0.55, 0.6)
 	_over_distance.text = "%d м" % data.distance
 	_over_best.text = "" if record else "Рекорд: %d м" % data.best
-	_over_stats[0].text = "Слизней: %d" % data.kills
+	_over_coins.text = "+%d" % data.coins
+	_over_stats[0].text = "Врагов: %d" % data.kills
 	_over_stats[1].text = "Боссов: %d" % data.bosses
 	_over_stats[2].text = "Отряд до %d" % data.max_squad
 	_over_stats[3].text = "Улучшений: %d" % data.upgrades

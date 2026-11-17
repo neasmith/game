@@ -1,26 +1,25 @@
 class_name Lanes
 extends Node3D
 ## Боковые полосы.
+## Только для режима «три полосы».
 ##   Слева — панели роста: начинаются с минуса, попадания поднимают число до
-##   максимума панели. Срабатывают, если отряд стоит в левой полосе, когда панель доезжает.
+##   максимума панели. Срабатывают, если центр отряда в левой полосе, когда панель доезжает.
 ##   Справа — ящики с улучшениями: что внутри, видно заранее. Разбитый ящик
 ##   оставляет жетон, его надо забрать, стоя в правой полосе.
 
-enum Reward { FIRE_RATE, DAMAGE, SPREAD, BOMB, REINFORCE }
+enum Reward { FIRE_RATE, DAMAGE, SPREAD, REINFORCE }
 
-const REWARD_NAMES := ["СКОРОСТЬ", "УРОН", "РАЗБРОС", "БОМБА", "ПОДМОГА"]
+const REWARD_NAMES := ["СКОРОСТЬ", "УРОН", "РАЗБРОС", "ПОДМОГА"]
 const REWARD_COLORS := [
 	Color(1.0, 0.78, 0.1),
 	Color(1.0, 0.4, 0.26),
 	Color(0.2, 0.8, 0.9),
-	Color(0.58, 0.45, 1.0),
 	Color(0.35, 0.6, 1.0),
 ]
 const REWARD_ICONS := [
 	"res://assets/icons/fire_rate.svg",
 	"res://assets/icons/damage.svg",
 	"res://assets/icons/spread.svg",
-	"res://assets/icons/bomb.svg",
 	"res://assets/icons/squad.svg",
 ]
 

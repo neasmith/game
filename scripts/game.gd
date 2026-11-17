@@ -1,25 +1,49 @@
 class_name Game
 extends Node3D
-## Главный узел: состояния игры, волны, события на полосах и связь всех систем.
+## Главный узел: режимы, состояния игры, волны, события на дороге, монеты
+## и связь всех систем.
 ##
+## Режимы:
+##   «Три полосы» — слева панели роста, в центре враги, справа ящики улучшений;
+##   «Одна полоса» — враги и ряды дверей идут по всей ширине дороги.
 ## Состояния: меню → забег → (пауза) → итоги → забег или меню.
 ## Сложность растёт волнами: волна длится balance.wave_length секунд, в конце
 ## каждой — передышка, каждая balance.boss_every-я кончается боссом.
-## У каждой волны свой «характер»: смешанная, рой, тяжёлая, шеренги.
+## У волн есть характер: первые идут по плану, дальше — вперемешку.
 
 enum State { MENU, PLAYING, PAUSED, OVER }
 enum Phase { ACTIVE, CALM, BOSS }
-enum Flavor { MIXED, SWARM, HEAVY, LINES }
+enum Mode { LANES, ROAD }
+enum Flavor { MIXED, SWARM, HEAVY, LINES, CHARGE, JUMP, BROOD, PINCER, WALL }
 
-const FLAVOR_NAMES := ["", "Рой", "Тяжёлая", "Шеренги"]
+const MODE_IDS := ["lanes", "road"]
+const FLAVOR_NAMES := ["", "Рой", "Тяжёлая", "Шеренги", "Тараны", "Прыгуны", "Матки", "Клещи", "Стена"]
+## Первые волны идут в этом порядке, чтобы игрок знакомился с врагами по одному.
+const WAVE_PLAN := [
+	Flavor.MIXED, Flavor.SWARM, Flavor.LINES, Flavor.CHARGE, Flavor.HEAVY,
+	Flavor.JUMP, Flavor.PINCER, Flavor.BROOD, Flavor.WALL,
+]
 ## Полный свайп по экрану сдвигает отряд примерно на ширину дороги.
 const DRAG_SENSITIVITY := 0.0075
 const KEY_SPEED := 9.0
+const CAMERA_BASE := Vector3(0.0, 7.0, 5.6)
+const CAMERA_TARGET := Vector3(0.0, 0.6, 0.5)
+## Черта рекорда появляется на дороге за столько метров до него.
+const RECORD_AHEAD := 70.0
 
-@export var balance: Balance
+@export var balance_lanes: Balance
+@export var balance_road: Balance
+
+## Баланс текущего режима.
+var balance: Balance
+var mode: int = Mode.LANES
 
 ## Бот ставит true: без сохранений, звука, вибрации и замедления.
 var bot_mode := false
+## Бот задаёт уровень всех улучшений магазина; -1 — брать из сохранения.
+var bot_meta_level := -1
+## Режим при запуске; -1 — последний выбранный игроком.
+var start_mode := -1
 
 var rng := RandomNumberGenerator.new()
 var state := State.MENU
@@ -35,27 +59,34 @@ var kills := 0
 var bosses := 0
 var max_squad := 0
 var upgrades_taken := 0
-## Сколько бойцов забрали дошедшие слизни.
+## Сколько бойцов забрали дошедшие враги.
 var lost := 0
+var coins_earned := 0
 
 var _group_timer := 0.0
+var _group_count := 0
 var _side_timer := 0.0
 var _side_turn := 0
 var _crates_spawned := 0
-var _bomb_wave := -1
+var _door_timer := 0.0
 var _over_time := 0.0
 var _slowmo_until := 0
 var _record_before := 0
+var _record_passed := false
+var _record_marker: Node3D
 var _tutorial := false
 var _tutorial_stage := 0
 var _tutorial_hint_time := 0.0
 var _moved := 0.0
+var _zoom := 1.0
+var _half_v := 0.7
 
 @onready var camera: Camera3D = $Camera
 var squad: Squad
 var bullets: Bullets
 var enemies: Enemies
 var lanes: Lanes
+var doors: Doors
 var scenery: Scenery
 var effects: Effects
 var sound: Sound
@@ -63,8 +94,11 @@ var ui: GameUI
 
 
 func _ready() -> void:
-	if balance == null:
-		balance = Balance.new()
+	if balance_lanes == null:
+		balance_lanes = Balance.new()
+	if balance_road == null:
+		balance_road = Balance.new()
+	balance = balance_lanes
 	save = SaveData.new() if bot_mode else SaveData.load_or_new()
 
 	scenery = Scenery.new()
@@ -73,6 +107,9 @@ func _ready() -> void:
 	lanes = Lanes.new()
 	add_child(lanes)
 	lanes.setup(self, balance)
+	doors = Doors.new()
+	add_child(doors)
+	doors.setup(self, balance)
 	enemies = Enemies.new()
 	add_child(enemies)
 	enemies.setup(self, balance)
@@ -85,6 +122,7 @@ func _ready() -> void:
 	effects = Effects.new()
 	add_child(effects)
 	effects.setup(camera)
+	_build_record_marker()
 
 	sound = Sound.new()
 	add_child(sound)
@@ -102,25 +140,78 @@ func _ready() -> void:
 	ui.menu_requested.connect(_on_menu)
 	ui.sound_toggled.connect(_on_sound_toggled)
 	ui.vibration_toggled.connect(_on_vibration_toggled)
+	ui.mode_selected.connect(_on_mode_selected)
+	ui.purchase_requested.connect(_on_purchase)
+	ui.shop_opened.connect(_click)
 
 	sound.start_music()
-	_fit_camera()
-	get_viewport().size_changed.connect(_fit_camera)
+	get_viewport().size_changed.connect(_on_resize)
+	if start_mode < 0:
+		start_mode = Mode.ROAD if save.mode == "road" else Mode.LANES
+	set_mode(start_mode)
+	_on_resize()
 	enter_menu()
 
 
-## Наклон камеры подбирается под пропорции экрана: на любом телефоне отряд
-## стоит примерно на 74% высоты, а над ним видно дорогу и небо под HUD.
-func _fit_camera() -> void:
+# ---------- режимы ----------
+
+func set_mode(value: int) -> void:
+	mode = value
+	balance = balance_lanes if mode == Mode.LANES else balance_road
+	var with_lanes := mode == Mode.LANES
+	Geo.set_lanes(with_lanes)
+	scenery.set_lanes(with_lanes)
+	lanes.visible = with_lanes
+	doors.visible = not with_lanes
+	lanes.balance = balance
+	doors.balance = balance
+	enemies.balance = balance
+	squad.balance = balance
+	bullets.balance = balance
+	squad.configure(balance.crowd_half_width, balance.crowd_visible)
+	squad.reset(_start_count())
+
+
+func mode_id() -> String:
+	return MODE_IDS[mode]
+
+
+func _meta_level(item_id: String) -> int:
+	if bot_mode:
+		return maxi(bot_meta_level, 0)
+	return save.level(item_id)
+
+
+func _start_count() -> int:
+	return balance.start_count + Meta.squad_bonus(_meta_level("squad"))
+
+
+func _apply_meta() -> void:
+	squad.perm_fire = Meta.fire_mult(_meta_level("fire"))
+	squad.perm_damage = Meta.damage_mult(_meta_level("damage"))
+
+
+# ---------- камера ----------
+
+func _on_resize() -> void:
 	var size := get_viewport().get_visible_rect().size
 	if size.x <= 0.0:
 		return
-	var aspect := size.y / size.x
-	var half_v := atan(tan(deg_to_rad(camera.fov * 0.5)) * aspect)
-	var target := Vector3(0.0, 0.6, 0.5)
-	var to_target := target - camera.position
+	_half_v = atan(tan(deg_to_rad(camera.fov * 0.5)) * size.y / size.x)
+	_update_camera(0.0, true)
+
+
+## Наклон камеры подбирается под пропорции экрана: на любом телефоне передний
+## край отряда стоит примерно на 74% высоты. Когда толпа растёт, камера отъезжает
+## назад и вверх по той же линии, чтобы толпа помещалась целиком.
+func _update_camera(dt: float, instant := false) -> void:
+	var want := 1.0 + 0.18 * maxf(0.0, squad.depth_now - 1.6) + 0.12 * maxf(0.0, squad.half_width_now - 1.7)
+	want = clampf(want, 1.0, 1.6)
+	_zoom = want if instant else move_toward(_zoom, want, dt * 0.35)
+	camera.position = CAMERA_TARGET + (CAMERA_BASE - CAMERA_TARGET) * _zoom
+	var to_target := CAMERA_TARGET - camera.position
 	var below := atan2(-to_target.y, -to_target.z)
-	var offset := atan(0.48 * tan(half_v))
+	var offset := atan(0.48 * tan(_half_v))
 	camera.rotation = Vector3(-(below - offset), 0.0, 0.0)
 
 
@@ -130,11 +221,16 @@ func enter_menu() -> void:
 	state = State.MENU
 	Engine.time_scale = 1.0
 	_clear_world()
-	squad.reset(balance.start_count)
+	_apply_meta()
+	squad.reset(_start_count())
 	squad.running = false
 	squad.set_label_visible(false)
-	ui.show_menu(save.best_distance)
+	ui.show_menu(_menu_info())
 	sound.set_muffled(true)
+
+
+func _menu_info() -> Dictionary:
+	return {"mode": mode, "best": save.best[mode_id()], "coins": save.coins, "save": save}
 
 
 func start_run(seed_value := -1) -> void:
@@ -144,13 +240,14 @@ func start_run(seed_value := -1) -> void:
 		rng.randomize()
 	Engine.time_scale = 1.0
 	_clear_world()
-	squad.reset(balance.start_count)
+	_apply_meta()
+	squad.reset(_start_count())
 	squad.running = true
 	squad.set_label_visible(true)
 	level = 0
 	phase = Phase.ACTIVE
 	phase_time = 0.0
-	flavor = Flavor.MIXED
+	flavor = _wave_flavor(0)
 	elapsed = 0.0
 	distance = 0.0
 	kills = 0
@@ -158,17 +255,22 @@ func start_run(seed_value := -1) -> void:
 	max_squad = squad.count
 	upgrades_taken = 0
 	lost = 0
+	coins_earned = 0
 	_group_timer = 1.6
+	_group_count = 0
 	_side_timer = 2.2
 	_side_turn = 0
 	_crates_spawned = 0
+	_door_timer = 1.5
 	_moved = 0.0
-	_record_before = save.best_distance
+	_record_before = save.best[mode_id()]
+	_record_passed = false
+	_record_marker.visible = false
 	state = State.PLAYING
-	ui.show_hud(save.best_distance)
-	ui.banner("Волна 1", "", Color.WHITE, 1.0)
+	ui.show_hud(_record_before)
+	ui.banner("Волна 1", FLAVOR_NAMES[flavor], Color.WHITE, 1.0)
 	sound.set_muffled(false)
-	_tutorial = not save.tutorial_done and not bot_mode
+	_tutorial = not save.tutorial[mode_id()] and not bot_mode
 	_tutorial_stage = 0
 	if _tutorial:
 		_show_hint("Веди пальцем влево и вправо — отряд пойдёт следом")
@@ -180,6 +282,7 @@ func pause() -> void:
 	_click()
 	state = State.PAUSED
 	Engine.time_scale = 1.0
+	squad.running = false
 	squad.set_label_visible(false)
 	ui.show_pause()
 	sound.set_muffled(true)
@@ -190,6 +293,7 @@ func resume() -> void:
 		return
 	_click()
 	state = State.PLAYING
+	squad.running = true
 	squad.set_label_visible(true)
 	ui.hide_pause()
 	sound.set_muffled(false)
@@ -199,28 +303,29 @@ func _game_over() -> void:
 	state = State.OVER
 	_over_time = 0.0
 	Engine.time_scale = 1.0
+	squad.running = false
 	var meters := int(distance)
 	var record := meters > _record_before
+	coins_earned = Meta.coins_for(balance, distance, bosses, _meta_level("income"))
 	if not bot_mode:
 		save.runs += 1
 		save.total_kills += kills
 		if record:
-			save.best_distance = meters
+			save.best[mode_id()] = meters
 		save.best_kills = maxi(save.best_kills, kills)
+		save.coins += coins_earned
 		if _tutorial and elapsed > 30.0:
-			save.tutorial_done = true
+			save.tutorial[mode_id()] = true
 		save.save()
 	sound.play("record" if record else "game_over")
 	sound.set_muffled(true)
 	_vibrate(120)
 	effects.shake(0.5)
 	var data := {
-		"distance": meters, "best": maxi(save.best_distance, meters), "record": record and _record_before > 0,
+		"distance": meters, "best": maxi(save.best[mode_id()], meters), "record": record and _record_before > 0,
 		"kills": kills, "bosses": bosses, "max_squad": max_squad, "upgrades": upgrades_taken,
+		"coins": coins_earned, "total_coins": save.coins,
 	}
-	# Первый забег всегда «рекорд», но праздновать его рано.
-	if record and _record_before == 0:
-		data.record = false
 	get_tree().create_timer(0.9, true, false, true).timeout.connect(_show_results.bind(data))
 
 
@@ -233,6 +338,7 @@ func _show_results(data: Dictionary) -> void:
 func _clear_world() -> void:
 	enemies.reset()
 	lanes.reset()
+	doors.reset()
 	bullets.reset()
 	effects.reset()
 
@@ -251,6 +357,8 @@ func _process(delta: float) -> void:
 		State.PLAYING:
 			_keyboard(dt)
 			_step(dt)
+		State.PAUSED:
+			squad.animate(0.0)
 		State.OVER:
 			_over_time += dt
 			var slow := balance.world_speed * maxf(0.0, 1.0 - _over_time)
@@ -258,11 +366,13 @@ func _process(delta: float) -> void:
 			enemies.render()
 			squad.animate(dt)
 			effects.process(dt, slow)
+	_update_camera(dt)
 
 
 func _step(dt: float) -> void:
 	elapsed += dt
-	distance += balance.world_speed * dt
+	var speed := balance.world_speed_at(level)
+	distance += speed * dt
 	_director(dt)
 
 	var shots_before := bullets.n
@@ -271,14 +381,18 @@ func _step(dt: float) -> void:
 		sound.play("shot", rng.randf_range(0.92, 1.08))
 
 	enemies.build_bins()
-	bullets.process(dt, enemies, lanes)
+	bullets.process(dt, enemies, lanes, doors)
 	enemies.process(dt)
 	enemies.compact()
 	enemies.render()
-	lanes.process(dt, balance.world_speed, squad.position.x)
+	if mode == Mode.LANES:
+		lanes.process(dt, speed, squad.position.x)
+	else:
+		doors.process(dt, speed)
 	squad.animate(dt)
-	scenery.process(dt, balance.world_speed)
-	effects.process(dt, balance.world_speed)
+	scenery.process(dt, speed)
+	effects.process(dt, speed)
+	_update_record_marker()
 
 	max_squad = maxi(max_squad, squad.count)
 	ui.set_distance(int(distance))
@@ -299,7 +413,7 @@ func _director(dt: float) -> void:
 			var active := balance.wave_length - balance.calm_length
 			_group_timer -= dt
 			if _group_timer <= 0.0:
-				# К концу волны слизни идут чаще.
+				# К концу волны враги идут чаще.
 				var intensity := 1.0 + 0.5 * phase_time / active
 				_group_timer = balance.group_interval_at(level) / intensity
 				_spawn_group()
@@ -315,11 +429,15 @@ func _director(dt: float) -> void:
 			_group_timer -= dt
 			if _group_timer <= 0.0:
 				_group_timer = 2.4
-				enemies.spawn(Enemies.Kind.FAST, rng.randf_range(-1.4, 1.4), Geo.SPAWN_Z, level)
+				var half := Geo.field_half - 0.4
+				enemies.spawn(Enemies.Kind.FAST, rng.randf_range(-half, half), Geo.SPAWN_Z, level)
 			if enemies.boss < 0 and phase_time > 1.0:
 				ui.set_boss(false)
 				_set_phase(Phase.CALM)
-	_side_events(dt)
+	if mode == Mode.LANES:
+		_side_events(dt)
+	else:
+		_door_events(dt)
 
 
 func _set_phase(value: Phase) -> void:
@@ -331,16 +449,20 @@ func _next_wave() -> void:
 	level += 1
 	_set_phase(Phase.ACTIVE)
 	_group_timer = 0.8
-	flavor = _pick_flavor()
+	_group_count = 0
+	flavor = _wave_flavor(level)
 	ui.banner("Волна %d" % (level + 1), FLAVOR_NAMES[flavor])
 	sound.play("wave")
 
 
-func _pick_flavor() -> int:
-	var options: Array[int] = [Flavor.MIXED, Flavor.MIXED, Flavor.SWARM, Flavor.LINES]
-	if level >= 2:
-		options.append(Flavor.HEAVY)
-		options.append(Flavor.HEAVY)
+func _wave_flavor(wave: int) -> int:
+	if wave < WAVE_PLAN.size():
+		return WAVE_PLAN[wave]
+	var options: Array[int] = [
+		Flavor.MIXED, Flavor.SWARM, Flavor.HEAVY, Flavor.LINES, Flavor.CHARGE,
+		Flavor.JUMP, Flavor.BROOD, Flavor.PINCER, Flavor.WALL,
+	]
+	options.erase(flavor)
 	return options[rng.randi_range(0, options.size() - 1)]
 
 
@@ -356,29 +478,58 @@ func _start_boss() -> void:
 
 
 func _spawn_group() -> void:
+	_group_count += 1
 	var size := mini(balance.group_size + int(level * balance.group_size_growth), balance.group_size_max)
-	var lane_half := Geo.WALL_X - 0.4
+	size = maxi(1, roundi(size * balance.group_scale))
+	var half := Geo.field_half - 0.4
+	# На широкой дороге шеренги длиннее.
+	var wide := Geo.field_half / Geo.WALL_X
 	match flavor:
 		Flavor.SWARM:
-			_cluster(rng.randf_range(-lane_half, lane_half), size + 2, Enemies.Kind.FAST, 0.0)
+			_cluster(rng.randf_range(-half, half), size + 2, Enemies.Kind.FAST, 0.0)
 		Flavor.HEAVY:
-			enemies.spawn(Enemies.Kind.TANK, rng.randf_range(-1.0, 1.0), Geo.SPAWN_Z, level)
+			enemies.spawn(Enemies.Kind.TANK, rng.randf_range(-half + 0.5, half - 0.5), Geo.SPAWN_Z, level)
 			if level >= 5 and rng.randf() < 0.4:
-				enemies.spawn(Enemies.Kind.TANK, rng.randf_range(-1.0, 1.0), Geo.SPAWN_Z - 2.5, level)
-			_cluster(rng.randf_range(-lane_half, lane_half), size / 2, Enemies.Kind.NORMAL, 0.0)
+				enemies.spawn(Enemies.Kind.TANK, rng.randf_range(-half + 0.5, half - 0.5), Geo.SPAWN_Z - 2.5, level)
+			_cluster(rng.randf_range(-half, half), size / 2, Enemies.Kind.NORMAL, 0.0)
 		Flavor.LINES:
-			_row(mini(size + 2, 6))
+			_row(mini(size + 2, roundi(6 * wide)), Enemies.Kind.NORMAL)
+		Flavor.CHARGE:
+			var chargers := 1 + size / 3
+			for i in chargers:
+				enemies.spawn(Enemies.Kind.CHARGER, rng.randf_range(-half, half), Geo.SPAWN_Z - i * 1.5, level)
+			_cluster(rng.randf_range(-half, half), size / 2, Enemies.Kind.NORMAL, 0.1)
+		Flavor.JUMP:
+			for i in 1 + size / 2:
+				enemies.spawn(Enemies.Kind.JUMPER, rng.randf_range(-half, half), Geo.SPAWN_Z - rng.randf_range(0.0, 2.0), level)
+		Flavor.BROOD:
+			if _group_count % 3 == 1:
+				enemies.spawn(Enemies.Kind.SPAWNER, rng.randf_range(-half + 0.6, half - 0.6), Geo.SPAWN_Z, level)
+			else:
+				_cluster(rng.randf_range(-half, half), size, Enemies.Kind.NORMAL, 0.15)
+		Flavor.PINCER:
+			var side := maxi(1, size / 2 + 1)
+			_cluster(-half + 0.5, side, Enemies.Kind.NORMAL, 0.2)
+			_cluster(half - 0.5, side, Enemies.Kind.NORMAL, 0.2)
+		Flavor.WALL:
+			if _group_count % 2 == 1:
+				_row(mini(size + 4, roundi(8 * wide)), Enemies.Kind.NORMAL)
+				if level >= 4 and rng.randf() < 0.5:
+					enemies.spawn(Enemies.Kind.TANK, rng.randf_range(-1.0, 1.0), Geo.SPAWN_Z - 1.5, level)
 		_:
 			var roll := rng.randf()
 			var fast_share := minf(0.3, 0.08 * level)
 			if roll < 0.6 or level == 0:
-				_cluster(rng.randf_range(-lane_half, lane_half), size, Enemies.Kind.NORMAL, fast_share)
+				_cluster(rng.randf_range(-half, half), size, Enemies.Kind.NORMAL, fast_share)
 			elif roll < 0.8:
-				_row(mini(size + 1, 6))
+				_row(mini(size + 1, roundi(6 * wide)), Enemies.Kind.NORMAL)
 			else:
-				_column(rng.randf_range(-lane_half, lane_half), size + 1)
+				_column(rng.randf_range(-half, half), size + 1)
 			if level >= 2 and rng.randf() < minf(0.35, 0.1 * (level - 1)):
-				enemies.spawn(Enemies.Kind.TANK, rng.randf_range(-1.0, 1.0), Geo.SPAWN_Z - 2.0, level)
+				enemies.spawn(Enemies.Kind.TANK, rng.randf_range(-half + 0.5, half - 0.5), Geo.SPAWN_Z - 2.0, level)
+			if level >= 3 and rng.randf() < 0.2:
+				var extra := Enemies.Kind.CHARGER if rng.randf() < 0.5 else Enemies.Kind.JUMPER
+				enemies.spawn(extra, rng.randf_range(-half, half), Geo.SPAWN_Z - 1.0, level)
 
 
 func _cluster(center: float, count: int, kind: int, fast_share: float) -> void:
@@ -389,11 +540,11 @@ func _cluster(center: float, count: int, kind: int, fast_share: float) -> void:
 		enemies.spawn(k, center + rng.randf_range(-0.55, 0.55), Geo.SPAWN_Z - rng.randf_range(0.0, 1.8), level)
 
 
-func _row(count: int) -> void:
-	var half := Geo.WALL_X - 0.4
+func _row(count: int, kind: int) -> void:
+	var half := Geo.field_half - 0.4
 	for i in count:
 		var t := 0.5 if count == 1 else float(i) / (count - 1)
-		enemies.spawn(Enemies.Kind.NORMAL, lerpf(-half, half, t), Geo.SPAWN_Z - rng.randf_range(0.0, 0.3), level)
+		enemies.spawn(kind, lerpf(-half, half, t), Geo.SPAWN_Z - rng.randf_range(0.0, 0.3), level)
 
 
 func _column(x: float, count: int) -> void:
@@ -401,7 +552,7 @@ func _column(x: float, count: int) -> void:
 		enemies.spawn(Enemies.Kind.NORMAL, x + rng.randf_range(-0.1, 0.1), Geo.SPAWN_Z - i * 0.9, level)
 
 
-# ---------- боковые полосы ----------
+# ---------- три полосы: панели и ящики ----------
 
 func _side_events(dt: float) -> void:
 	_side_timer -= dt
@@ -416,8 +567,6 @@ func _side_events(dt: float) -> void:
 		lanes.spawn_gate(level)
 	if both or not gate_turn:
 		var reward := Lanes.Reward.FIRE_RATE if _crates_spawned == 0 else _pick_reward()
-		if reward == Lanes.Reward.BOMB:
-			_bomb_wave = level
 		lanes.spawn_crate(level, reward)
 		_crates_spawned += 1
 
@@ -434,9 +583,6 @@ func _pick_reward() -> int:
 	if squad.spread_level < balance.spread_max_level:
 		options.append(Lanes.Reward.SPREAD)
 		weights.append(2.0)
-	if level >= 1 and _bomb_wave != level:
-		options.append(Lanes.Reward.BOMB)
-		weights.append(balance.bomb_weight)
 	options.append(Lanes.Reward.REINFORCE)
 	weights.append(balance.reinforce_weight)
 	var total := 0.0
@@ -450,6 +596,13 @@ func _pick_reward() -> int:
 	return options[-1]
 
 
+## Сколько бойцов приходит подмогой и после победы над боссом.
+func _reinforcement_size() -> int:
+	if mode == Mode.LANES:
+		return maxi(1, roundi(balance.gate_max_at(level)))
+	return maxi(1, roundi(balance.door_add_at(level)))
+
+
 func _apply_upgrade(reward: int) -> void:
 	match reward:
 		Lanes.Reward.FIRE_RATE:
@@ -458,17 +611,93 @@ func _apply_upgrade(reward: int) -> void:
 			squad.damage_level = mini(squad.damage_level + 1, balance.damage_max_level)
 		Lanes.Reward.SPREAD:
 			squad.spread_level = mini(squad.spread_level + 1, balance.spread_max_level)
-		Lanes.Reward.BOMB:
-			enemies.blast(balance.bomb_damage * balance.enemy_hp_at(level), 0.15)
-			effects.shake(0.55)
-			ui.flash(Color(1.0, 0.95, 0.85), 0.7)
-			sound.play("bomb")
-			_vibrate(70)
 		Lanes.Reward.REINFORCE:
-			var amount := maxi(1, roundi(balance.reinforce_share * balance.gate_max_at(level)))
-			squad.add(amount)
+			squad.add(maxi(1, roundi(balance.reinforce_share * _reinforcement_size())))
 			max_squad = maxi(max_squad, squad.count)
 	ui.set_upgrades([squad.fire_rate_level, squad.damage_level, squad.spread_level])
+
+
+# ---------- одна полоса: двери ----------
+
+func _door_events(dt: float) -> void:
+	_door_timer -= dt
+	if _door_timer > 0.0:
+		return
+	_door_timer = balance.door_interval * rng.randf_range(0.9, 1.15)
+	doors.spawn_row(level)
+
+
+func on_door_unlocked(pos: Vector3) -> void:
+	effects.burst(pos + Vector3(0.0, 0.4, 0.0), Style.GOLD, 22, 4.0, 0.12, 5.0, 0.7)
+	sound.play("crate_break")
+
+
+func on_door_hit(good: bool, share: float) -> void:
+	sound.play("pump", (0.75 + share * 0.9) if good else (1.4 - share * 0.9))
+
+
+## Ряд дверей дошёл до отряда: каждая часть толпы получает то, через что прошла.
+func on_doors_crossed(row: Doors.Row) -> void:
+	var edges := doors.row_edges(row)
+	var fractions := squad.crowd_fractions(edges)
+	var total := squad.count
+	var change := 0
+	var parts_used := 0
+	var upgraded := false
+	for i in row.doors.size():
+		var d: Doors.Door = row.doors[i]
+		var f := fractions[i]
+		if f <= 0.0:
+			continue
+		parts_used += 1
+		var part := roundi(total * f)
+		var pos := Vector3((edges[i * 2] + edges[i * 2 + 1]) * 0.5, 2.6, 0.0)
+		match d.kind:
+			Doors.Kind.ADD:
+				var gain := maxi(1, roundi(d.value * f))
+				change += gain
+				effects.text("+%d" % gain, pos, Style.GOOD, 130)
+			Doors.Kind.MUL:
+				var gain := mini(part * (d.value - 1), d.cap)
+				change += gain
+				if gain > 0:
+					effects.text("+%d" % gain, pos, Style.GOOD, 150)
+			Doors.Kind.SUB:
+				var loss := mini(part, maxi(1, roundi(d.value * f)))
+				change -= loss
+				if loss > 0:
+					effects.text("-%d" % loss, pos, Style.BAD, 130)
+			Doors.Kind.DIV:
+				var loss := part - ceili(float(part) / d.value)
+				change -= loss
+				if loss > 0:
+					effects.text("-%d" % loss, pos, Style.BAD, 130)
+			_:
+				var reward := Doors.reward_of(d.kind)
+				var color: Color = Lanes.REWARD_COLORS[reward]
+				if d.locked:
+					effects.text("закрыто", pos, Color(1, 1, 1, 0.8), 70, 1.0)
+				elif f >= 0.5:
+					_apply_upgrade(reward)
+					upgrades_taken += 1
+					upgraded = true
+					effects.text("%s +1" % Lanes.REWARD_NAMES[reward], pos + Vector3(0.0, 0.4, 0.0), color, 100, 1.2)
+				else:
+					effects.text("мало бойцов", pos, Color(color, 0.8), 70, 1.0)
+	squad.set_count(total + change)
+	max_squad = maxi(max_squad, squad.count)
+	if change > 0:
+		effects.burst(Vector3(squad.position.x, 0.3, 0.6), Style.GOOD, mini(14 + change, 40), 3.0, 0.11, 6.0, 0.8)
+		sound.play("gate_good")
+	elif change < 0:
+		_loss_effects()
+		effects.shake(0.3)
+		sound.play("gate_bad")
+		_vibrate(40)
+	if upgraded:
+		sound.play("token")
+	if _tutorial and parts_used > 1:
+		_tutorial_once("split", "Отряд разделился: каждая часть получает то, через какую дверь прошла")
 
 
 # ---------- события от систем ----------
@@ -479,31 +708,41 @@ func on_enemy_killed(kind: int, pos: Vector3, radius: float, color: Color) -> vo
 	sound.play("squish", rng.randf_range(0.9, 1.2) / (1.0 + radius * 0.4))
 	if kind == Enemies.Kind.BOSS:
 		_boss_defeated(pos)
-	elif kind == Enemies.Kind.TANK:
+	elif kind == Enemies.Kind.TANK or kind == Enemies.Kind.SPAWNER:
 		effects.shake(0.12)
 
 
-func on_breach(_kind: int, hp_left: float, pos: Vector3, radius: float, color: Color) -> void:
+func on_breach(kind: int, hp_left: float, pos: Vector3, radius: float, color: Color) -> void:
 	# Босс считается так же, как все: почти добитый босс оставляет шанс выжить.
 	var loss := maxi(1, ceili(hp_left / balance.soldier_value_at(level)))
 	loss = mini(loss, squad.count)
 	lost += loss
 	squad.add(-loss)
 	effects.splat(Vector3(pos.x, 0.0, 0.3), color, radius)
-	effects.burst(squad.position + Vector3(0.0, 0.3, 0.3), Style.SQUAD, mini(4 + loss * 2, 30), 3.0, 0.09, 4.0, 0.6)
+	_loss_effects()
 	effects.text("-%d" % loss, squad.position + Vector3(0.0, 1.9, 0.0), Style.BAD, 130)
 	effects.shake(0.12 + minf(loss, 20.0) * 0.02)
-	sound.play("loss", rng.randf_range(0.9, 1.1))
+	if kind == Enemies.Kind.BOSS:
+		sound.play("bomb")
+		ui.flash(Style.BAD, 0.35)
+	else:
+		sound.play("loss", rng.randf_range(0.9, 1.1))
 	_vibrate(25)
 	if _tutorial and _tutorial_stage < 9:
-		_tutorial_once("breach", "Не пропускай слизней: каждый, кто дошёл, забирает бойцов")
+		_tutorial_once("breach", "Не пропускай врагов: каждый, кто дошёл, забирает бойцов")
+
+
+## Брызги там, где пропали бойцы.
+func _loss_effects() -> void:
+	for p in squad.removed_positions:
+		effects.burst(p, Style.SQUAD, 4, 2.5, 0.08, 3.5, 0.5)
 
 
 func on_gate_pumped(fraction: float) -> void:
 	sound.play("pump", 0.75 + fraction * 0.9)
 
 
-func on_gate_taken(value: int, pos: Vector3) -> void:
+func on_gate_taken(value: int, _pos: Vector3) -> void:
 	if value == 0:
 		return
 	squad.add(value)
@@ -513,6 +752,7 @@ func on_gate_taken(value: int, pos: Vector3) -> void:
 		effects.text("+%d" % value, top, Style.GOOD, 140)
 		sound.play("gate_good")
 	else:
+		_loss_effects()
 		effects.text("%d" % value, top, Style.BAD, 140)
 		effects.shake(0.3)
 		sound.play("gate_bad")
@@ -534,9 +774,9 @@ func on_token_taken(reward: int, pos: Vector3) -> void:
 	var color: Color = Lanes.REWARD_COLORS[reward]
 	var title: String = Lanes.REWARD_NAMES[reward]
 	if reward == Lanes.Reward.REINFORCE:
-		title = "+%d" % maxi(1, roundi(balance.reinforce_share * balance.gate_max_at(level)))
+		title = "+%d" % maxi(1, roundi(balance.reinforce_share * _reinforcement_size()))
 		sound.play("gate_good")
-	elif reward != Lanes.Reward.BOMB:
+	else:
 		title += " +1"
 		sound.play("token")
 	effects.burst(Vector3(pos.x, 0.4, 0.0), color, 30, 3.5, 0.11, 6.0, 0.8)
@@ -546,7 +786,7 @@ func on_token_taken(reward: int, pos: Vector3) -> void:
 
 func _boss_defeated(pos: Vector3) -> void:
 	bosses += 1
-	var reinforcements := roundi(balance.gate_max_at(level))
+	var reinforcements := _reinforcement_size()
 	squad.add(reinforcements)
 	var options: Array[int] = []
 	if squad.damage_level < balance.damage_max_level:
@@ -559,6 +799,9 @@ func _boss_defeated(pos: Vector3) -> void:
 		_apply_upgrade(reward)
 		upgrades_taken += 1
 		subtitle += " · %s +1" % Lanes.REWARD_NAMES[reward]
+	if mode == Mode.ROAD:
+		doors.reward_next = true
+		subtitle += " · впереди ×2"
 	ui.banner("БОСС ПОВЕРЖЕН!", subtitle, Style.GOLD, 1.8)
 	ui.flash(Style.GOLD, 0.45)
 	effects.burst(pos + Vector3(0.0, 1.0, 0.0), Style.GOLD, 60, 7.0, 0.16, 8.0, 1.1)
@@ -569,6 +812,52 @@ func _boss_defeated(pos: Vector3) -> void:
 	if not bot_mode:
 		Engine.time_scale = 0.35
 		_slowmo_until = Time.get_ticks_msec() + 650
+
+
+# ---------- черта рекорда ----------
+
+func _build_record_marker() -> void:
+	_record_marker = Node3D.new()
+	var line := MeshInstance3D.new()
+	var line_mesh := BoxMesh.new()
+	line_mesh.size = Vector3(Geo.ROAD_HALF * 2.0, 0.03, 0.45)
+	line_mesh.material = Style.glow_material(Style.GOLD, 1.4)
+	line.mesh = line_mesh
+	line.position.y = 0.02
+	_record_marker.add_child(line)
+	for side in [-1.0, 1.0]:
+		var post := MeshInstance3D.new()
+		var post_mesh := CylinderMesh.new()
+		post_mesh.top_radius = 0.07
+		post_mesh.bottom_radius = 0.08
+		post_mesh.height = 2.2
+		post_mesh.material = Style.material(Style.GOLD, 0.3)
+		post.mesh = post_mesh
+		post.position = Vector3(side * (Geo.ROAD_HALF + 0.15), 1.1, 0.0)
+		_record_marker.add_child(post)
+	var label := Style.label3d(120, Style.GOLD)
+	label.text = "РЕКОРД"
+	label.position = Vector3(0.0, 1.8, 0.0)
+	_record_marker.add_child(label)
+	_record_marker.visible = false
+	add_child(_record_marker)
+
+
+## Рекорд виден на дороге: золотая черта подъезжает к отряду, и её можно пересечь.
+func _update_record_marker() -> void:
+	if _record_before <= 0:
+		return
+	var ahead := _record_before - distance
+	if ahead > RECORD_AHEAD:
+		return
+	_record_marker.position.z = -ahead
+	_record_marker.visible = _record_marker.position.z < 10.0
+	if ahead <= 0.0 and not _record_passed:
+		_record_passed = true
+		ui.banner("НОВЫЙ РЕКОРД!", "", Style.GOLD, 1.2)
+		effects.burst(Vector3(squad.position.x, 1.0, -0.5), Style.GOLD, 40, 5.0, 0.13, 7.0, 0.9)
+		sound.play("record")
+		_vibrate(50)
 
 
 # ---------- обучение ----------
@@ -595,10 +884,16 @@ func _tutorial_step(dt: float) -> void:
 				ui.hide_hint()
 				_tutorial_stage = 1
 		1:
-			var gate := lanes.nearest_gate()
-			if gate != null and gate.node.position.z > -38.0:
-				_show_hint("Слева — панели роста. Стреляй в панель, чтобы число выросло, и зайди в неё")
-				_tutorial_stage = 2
+			if mode == Mode.LANES:
+				var gate := lanes.nearest_gate()
+				if gate != null and gate.node.position.z > -38.0:
+					_show_hint("Слева — панели роста. Стреляй в панель, чтобы число выросло, и зайди в неё")
+					_tutorial_stage = 2
+			else:
+				var row := doors.next_row()
+				if row != null and row.node.position.z > -38.0:
+					_show_hint("Стреляй в двери: хорошая расширяется, плохая сужается. Встань напротив нужной")
+					_tutorial_stage = 3
 		2:
 			var crate := lanes.nearest_crate()
 			if crate != null and crate.node.position.z > -38.0 and _tutorial_hint_time > 3.5:
@@ -659,6 +954,37 @@ func _on_start() -> void:
 		return
 	_click()
 	start_run()
+
+
+func _on_mode_selected(value: int) -> void:
+	if state != State.MENU or value == mode:
+		return
+	_click()
+	set_mode(value)
+	if not bot_mode:
+		save.mode = mode_id()
+		save.save()
+	enter_menu()
+
+
+func _on_purchase(item_id: String) -> void:
+	var it := Meta.item(item_id)
+	var current := save.level(item_id)
+	if it.is_empty() or current >= int(it.max):
+		return
+	var cost := Meta.price(item_id, current)
+	if save.coins < cost:
+		sound.play("gate_bad", 1.3)
+		return
+	save.coins -= cost
+	save.shop[item_id] = current + 1
+	if not bot_mode:
+		save.save()
+	sound.play("token")
+	_apply_meta()
+	if item_id == "squad" and state == State.MENU:
+		squad.set_count(_start_count())
+	ui.refresh_shop(_menu_info())
 
 
 # ---------- настройки и мелочи ----------

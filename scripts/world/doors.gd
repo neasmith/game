@@ -1,0 +1,421 @@
+class_name Doors
+extends Node3D
+## Ряды дверей в режиме «одна полоса».
+##
+## Ряд — 2 или 3 двери поперёк всей дороги, без зазоров. Каждая дверь действует
+## на ту часть отряда, которая через неё прошла:
+##   +N — часть приводит N × (доля отряда) новых бойцов;
+##   ×N — эта часть умножается, но прибавка не больше предела, написанного на двери
+##        (иначе отряд растёт быстрее врагов и игра перестаёт кончаться);
+##   -N — часть теряет N × (доля отряда) бойцов;
+##   ÷N — эта часть делится;
+##   улучшение оружия — дверь сначала заперта, на ней число: её надо прострелить,
+##        как ящик. Открытая срабатывает, если через неё прошла хотя бы половина отряда.
+##
+## Стрельба по двери всегда в пользу игрока: хорошая дверь расширяется (за счёт
+## плохих), плохая сужается (в пользу хороших). Цена расширения — в огне отряда,
+## как у панелей и ящиков.
+
+enum Kind { ADD, MUL, SUB, DIV, FIRE_RATE, DAMAGE, SPREAD }
+
+const HEIGHT := 2.2
+const DEPTH := 0.3
+const NAMES := ["", "", "", "", "СКОРОСТЬ", "УРОН", "РАЗБРОС"]
+const GOOD_COLOR := Color(0.25, 0.85, 0.4)
+const BAD_COLOR := Color(1.0, 0.25, 0.25)
+
+
+class Door:
+	var kind := 0
+	var value := 0
+	## Предел прибавки у умножения: «×2, но не больше +cap».
+	var cap := 0
+	## Дверь-улучшение заперта, пока из неё не выбит замок.
+	var locked := false
+	var lock_hp := 0.0
+	## Доля ширины дороги: настоящая (для игры) и показанная (догоняет плавно).
+	var share := 0.5
+	var shown_share := 0.5
+	var panel: MeshInstance3D
+	var material: StandardMaterial3D
+	var base_color := Color.WHITE
+	var label: Label3D
+	var icon: Sprite3D
+	var note: Label3D
+	var pulse := 0.0
+
+
+class Row:
+	var node: Node3D
+	var doors: Array = []
+	var posts: Array = []
+	var bar: MeshInstance3D
+	## На сколько меняется доля двери за единицу урона.
+	var per_damage := 0.0
+	var crossed := false
+	var fade := 1.0
+
+
+var game  # Game
+var balance: Balance
+var rows: Array = []
+## Следующий ряд — награда за босса: умножение и прибавка, без плохих дверей.
+var reward_next := false
+
+var _panel_mesh: BoxMesh
+var _post_mesh: CylinderMesh
+var _bar_mesh: BoxMesh
+var _icons: Array[Texture2D] = []
+
+
+func setup(game_ref, balance_ref: Balance) -> void:
+	game = game_ref
+	balance = balance_ref
+	for path in Lanes.REWARD_ICONS:
+		_icons.append(load(path))
+	_panel_mesh = BoxMesh.new()
+	_panel_mesh.size = Vector3(1.0, HEIGHT, 0.08)
+	_post_mesh = CylinderMesh.new()
+	_post_mesh.top_radius = 0.08
+	_post_mesh.bottom_radius = 0.09
+	_post_mesh.height = HEIGHT + 0.25
+	_post_mesh.radial_segments = 8
+	_post_mesh.material = Style.material(Color(0.96, 0.96, 1.0), 0.35)
+	_bar_mesh = BoxMesh.new()
+	_bar_mesh.size = Vector3(Geo.ROAD_HALF * 2.0 + 0.2, 0.16, 0.16)
+	_bar_mesh.material = _post_mesh.material
+
+
+func reset() -> void:
+	for row in rows:
+		row.node.queue_free()
+	rows.clear()
+	reward_next = false
+
+
+static func is_good(kind: int) -> bool:
+	return kind != Kind.SUB and kind != Kind.DIV
+
+
+static func is_upgrade(kind: int) -> bool:
+	return kind >= Kind.FIRE_RATE
+
+
+## Какая награда из ящиков соответствует двери-улучшению.
+static func reward_of(kind: int) -> int:
+	match kind:
+		Kind.FIRE_RATE:
+			return Lanes.Reward.FIRE_RATE
+		Kind.DAMAGE:
+			return Lanes.Reward.DAMAGE
+	return Lanes.Reward.SPREAD
+
+
+static func text_of(kind: int, value: int) -> String:
+	match kind:
+		Kind.ADD:
+			return "+%d" % value
+		Kind.MUL:
+			return "×%d" % value
+		Kind.SUB:
+			return "-%d" % value
+		Kind.DIV:
+			return "÷%d" % value
+	return NAMES[kind]
+
+
+# ---------- появление ----------
+
+func spawn_row(level: int, z := Geo.SPAWN_Z) -> void:
+	var row := Row.new()
+	row.node = Node3D.new()
+	row.node.position.z = z
+	add_child(row.node)
+	var specs := _compose(level)
+	var share := 1.0 / specs.size()
+	for spec in specs:
+		var d := _make_door(row, spec[0], spec[1], share)
+		if is_upgrade(d.kind):
+			d.locked = true
+			d.lock_hp = balance.crate_hp_at(level, game.squad.upgrade_levels(), game.squad.dps())
+			_show_lock(d)
+		if d.kind == Kind.MUL:
+			d.cap = maxi(4, roundi(balance.door_add_at(level) * balance.door_mul_cap))
+			d.note = Style.label3d(70, GOOD_COLOR)
+			d.note.text = "до +%d" % d.cap
+			d.note.position.y = 0.45
+			row.node.add_child(d.note)
+		row.doors.append(d)
+	for i in specs.size() + 1:
+		var post := MeshInstance3D.new()
+		post.mesh = _post_mesh
+		post.position.y = (HEIGHT + 0.25) * 0.5
+		row.node.add_child(post)
+		row.posts.append(post)
+	row.bar = MeshInstance3D.new()
+	row.bar.mesh = _bar_mesh
+	row.bar.position.y = HEIGHT + 0.2
+	row.node.add_child(row.bar)
+	# Расширить хорошую дверь от начальной доли до предела стоит door_cost_at урона.
+	row.per_damage = (balance.door_max_share - share) / balance.door_cost_at(level, game.squad.dps())
+	rows.append(row)
+	_layout(row)
+
+
+func _make_door(row: Row, kind: int, value: int, share: float) -> Door:
+	var d := Door.new()
+	d.kind = kind
+	d.value = value
+	d.share = share
+	d.shown_share = share
+	if is_upgrade(kind):
+		d.base_color = Lanes.REWARD_COLORS[reward_of(kind)]
+	else:
+		d.base_color = GOOD_COLOR if is_good(kind) else BAD_COLOR
+	d.material = StandardMaterial3D.new()
+	d.material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	d.material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	d.material.albedo_color = Color(d.base_color, 0.5)
+	d.panel = MeshInstance3D.new()
+	d.panel.mesh = _panel_mesh
+	d.panel.material_override = d.material
+	d.panel.position.y = HEIGHT * 0.5
+	d.panel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	row.node.add_child(d.panel)
+	if is_upgrade(kind):
+		d.icon = Sprite3D.new()
+		d.icon.texture = _icons[reward_of(kind)]
+		d.icon.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		d.icon.pixel_size = 0.0065
+		d.icon.no_depth_test = true
+		d.icon.render_priority = 8
+		d.icon.position.y = 1.45
+		row.node.add_child(d.icon)
+		d.label = Style.label3d(80, d.base_color)
+		d.label.position.y = 0.65
+	else:
+		d.label = Style.label3d(210)
+		d.label.position.y = 1.1
+	d.label.text = text_of(kind, value)
+	row.node.add_child(d.label)
+	return d
+
+
+func _show_lock(d: Door) -> void:
+	if d.locked:
+		d.label.text = str(ceili(d.lock_hp))
+		d.label.modulate = Color.WHITE
+		d.label.font_size = 120
+		d.material.albedo_color = Color(d.base_color.darkened(0.3), 0.28)
+	else:
+		d.label.text = NAMES[d.kind]
+		d.label.modulate = d.base_color
+		d.label.font_size = 80
+		d.material.albedo_color = Color(d.base_color, 0.5)
+
+
+## Состав ряда. Хорошая дверь есть всегда, плохая — почти всегда.
+## Умножение бывает в основном наградой за босса: если ×2 приходит часто,
+## отряд растёт быстрее врагов, и игра перестаёт кончаться.
+func _compose(level: int) -> Array:
+	var rng: RandomNumberGenerator = game.rng
+	var add := maxi(2, roundi(balance.door_add_at(level) * rng.randf_range(0.85, 1.2)))
+	var sub := maxi(2, roundi(balance.door_add_at(level) * rng.randf_range(1.0, 1.5)))
+	var three := level >= 1 and rng.randf() < balance.door_three_chance
+	var upgrades := _available_upgrades()
+	var roll := rng.randf()
+	var specs := []
+	if reward_next:
+		reward_next = false
+		specs = [[Kind.MUL, 2], [Kind.ADD, add]]
+	elif level >= 3 and roll < balance.door_mul_chance:
+		specs = [[Kind.MUL, 2], [Kind.DIV, 2] if rng.randf() < 0.5 else [Kind.SUB, sub]]
+		if three:
+			specs.append([Kind.ADD, add])
+	elif roll < balance.door_mul_chance + balance.door_upgrade_chance and not upgrades.is_empty():
+		specs = [[upgrades[rng.randi_range(0, upgrades.size() - 1)], 1], [Kind.SUB, sub]]
+		if three:
+			specs.append([Kind.ADD, add])
+	else:
+		specs = [[Kind.ADD, add], [Kind.SUB, sub]]
+		if three:
+			specs.append([Kind.DIV, 2] if rng.randf() < 0.4 else [Kind.ADD, maxi(2, add / 2)])
+	for i in range(specs.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp = specs[i]
+		specs[i] = specs[j]
+		specs[j] = tmp
+	return specs
+
+
+func _available_upgrades() -> Array:
+	var squad: Squad = game.squad
+	var result := []
+	if squad.fire_rate_level < balance.fire_rate_max_level:
+		result.append(Kind.FIRE_RATE)
+	if squad.damage_level < balance.damage_max_level:
+		result.append(Kind.DAMAGE)
+	if squad.spread_level < balance.spread_max_level:
+		result.append(Kind.SPREAD)
+	return result
+
+
+# ---------- ширина дверей ----------
+
+## Границы дверей по x для игры: [левая, правая] подряд для каждой двери.
+func row_edges(row: Row) -> PackedFloat32Array:
+	var edges := PackedFloat32Array()
+	var x := -Geo.ROAD_HALF
+	var width := Geo.ROAD_HALF * 2.0
+	for d in row.doors:
+		edges.append(x)
+		x += d.share * width
+		edges.append(x)
+	return edges
+
+
+func _layout(row: Row) -> void:
+	var x := -Geo.ROAD_HALF
+	var width := Geo.ROAD_HALF * 2.0
+	for i in row.doors.size():
+		var d: Door = row.doors[i]
+		var w := d.shown_share * width
+		var center := x + w * 0.5
+		var pulse := 1.0 + 0.06 * d.pulse
+		d.panel.position.x = center
+		d.panel.scale = Vector3(maxf(w - 0.1, 0.05), pulse, 1.0)
+		d.label.position.x = center
+		var fit := clampf(w / 1.7, 0.45, 1.0)
+		d.label.scale = Vector3.ONE * fit * pulse
+		if d.icon:
+			d.icon.position.x = center
+			d.icon.scale = Vector3.ONE * fit
+		if d.note:
+			d.note.position.x = center
+			d.note.scale = Vector3.ONE * fit
+		row.posts[i].position.x = x
+		x += w
+	row.posts[row.doors.size()].position.x = x
+
+
+func hit_test(x: float, old_z: float, new_z: float, damage: float) -> bool:
+	for row in rows:
+		if row.crossed:
+			continue
+		var z: float = row.node.position.z
+		if new_z > z + DEPTH or old_z < z - DEPTH:
+			continue
+		var edges := row_edges(row)
+		for i in row.doors.size():
+			if x < edges[i * 2 + 1] or i == row.doors.size() - 1:
+				_shoot(row, row.doors[i], damage)
+				return true
+	return false
+
+
+## Стрельба меняет ширину в пользу игрока: хорошая дверь забирает долю у плохих,
+## плохая отдаёт свою хорошим.
+func _shoot(row: Row, d: Door, damage: float) -> void:
+	if d.locked:
+		d.lock_hp -= damage
+		d.pulse = 1.0
+		if d.lock_hp <= 0.0:
+			d.locked = false
+			game.on_door_unlocked(d.panel.global_position)
+		_show_lock(d)
+		game.on_door_hit(true, 0.3)
+		return
+	var amount: float = damage * row.per_damage
+	var good := is_good(d.kind)
+	if good:
+		_transfer(row, d, amount)
+	else:
+		_transfer_from(row, d, amount)
+	d.pulse = 1.0
+	game.on_door_hit(good, d.share)
+
+
+## Хорошая дверь d растёт на amount: сначала за счёт плохих дверей, потом остальных хороших.
+func _transfer(row: Row, d: Door, amount: float) -> void:
+	amount = minf(amount, balance.door_max_share - d.share)
+	if amount <= 0.0:
+		return
+	for pass_good in [false, true]:
+		var donors := []
+		var room := 0.0
+		for o in row.doors:
+			if o != d and is_good(o.kind) == pass_good:
+				var spare: float = o.share - balance.door_min_share
+				if spare > 0.0:
+					donors.append(o)
+					room += spare
+		if room <= 0.0:
+			continue
+		var take := minf(amount, room)
+		for o in donors:
+			o.share -= take * (o.share - balance.door_min_share) / room
+		d.share += take
+		amount -= take
+		if amount <= 0.0:
+			return
+
+
+## Плохая дверь d сужается на amount; доля уходит хорошим дверям.
+func _transfer_from(row: Row, d: Door, amount: float) -> void:
+	amount = minf(amount, d.share - balance.door_min_share)
+	if amount <= 0.0:
+		return
+	var takers := []
+	var room := 0.0
+	for o in row.doors:
+		if o != d and is_good(o.kind):
+			var space: float = balance.door_max_share - o.share
+			if space > 0.0:
+				takers.append(o)
+				room += space
+	if room <= 0.0:
+		return
+	var give := minf(amount, room)
+	for o in takers:
+		o.share += give * (balance.door_max_share - o.share) / room
+	d.share -= give
+
+
+# ---------- движение ----------
+
+func process(delta: float, speed: float) -> void:
+	for i in range(rows.size() - 1, -1, -1):
+		var row: Row = rows[i]
+		row.node.position.z += speed * delta
+		for d in row.doors:
+			d.shown_share = move_toward(d.shown_share, d.share, delta * 1.6)
+			d.pulse = maxf(0.0, d.pulse - delta * 6.0)
+		_layout(row)
+		if not row.crossed and row.node.position.z >= 0.0:
+			row.crossed = true
+			game.on_doors_crossed(row)
+		if row.crossed:
+			row.fade = maxf(0.0, row.fade - delta * 2.2)
+			for d in row.doors:
+				d.material.albedo_color = Color(d.material.albedo_color, minf(d.material.albedo_color.a, 0.5 * row.fade))
+				d.label.modulate.a = row.fade
+				d.label.outline_modulate.a = row.fade
+				if d.icon:
+					d.icon.modulate.a = row.fade
+				if d.note:
+					d.note.modulate.a = row.fade
+					d.note.outline_modulate.a = row.fade
+			if row.fade <= 0.0 or row.node.position.z > 10.0:
+				row.node.queue_free()
+				rows.remove_at(i)
+
+
+## Ближайший ряд, который ещё не прошёл через отряд, или null.
+func next_row() -> Row:
+	var best: Row = null
+	for row in rows:
+		if row.crossed:
+			continue
+		if best == null or row.node.position.z > best.node.position.z:
+			best = row
+	return best

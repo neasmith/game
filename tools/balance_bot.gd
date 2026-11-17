@@ -3,20 +3,21 @@ extends SceneTree
 ## сколько живёт каждый стиль игры.
 ##
 ## Запуск из папки проекта:
-##   godot --headless --fixed-fps 30 --path . --script tools/balance_bot.gd -- idle,fighter,left,right,smart 7
-## Подмена чисел баланса:
-##   ... -- smart 7 enemy_hp_growth=1.3 gate_max=12
-## Снимки экрана (нужен экран, без --headless):
-##   godot --fixed-fps 30 --path . --script tools/balance_bot.gd -- shots 30,90,150 smart
+##   godot --headless --fixed-fps 30 --path . --script tools/balance_bot.gd -- idle,fighter,smart,human 8
+## Режим «одна полоса», уровень магазина и подмена чисел баланса:
+##   ... -- smart 8 mode=road meta=5 enemy_hp_growth=1.4
 ## Забег по волнам (давление, потери, отряд):
-##   ... -- trace smart 1001 enemy_hp_growth=1.4
+##   ... -- trace human 1001 mode=road
+## Снимки экрана (нужен экран, без --headless):
+##   godot --fixed-fps 30 --path . --script tools/balance_bot.gd -- shots 30,90 smart mode=road
 ##
 ## Стили:
 ##   idle    — стоит в центре и ничего не делает
-##   fighter — встаёт напротив ближайшего слизня, боковые полосы игнорирует
-##   left    — всё время в левой полосе, качает панели
-##   right   — всё время в правой полосе, бьёт ящики
-##   smart   — воюет, а когда спокойно, качает панели и бьёт ящики, забирает награды
+##   fighter — встаёт напротив ближайшего врага, остальное игнорирует
+##   left    — всё время слева (в «трёх полосах» — у панелей)
+##   right   — всё время справа (в «трёх полосах» — у ящиков)
+##   smart   — воюет, а когда спокойно, качает панели, бьёт ящики или расширяет
+##             лучшую дверь; проходит через лучшую дверь
 ##   human   — как smart, но как живой человек: решает раз в 0,3 с, палец медленнее,
 ##             целится с ошибкой до 0,25 м
 
@@ -35,7 +36,7 @@ var _human_timer := 0.0
 func _init() -> void:
 	var args := OS.get_cmdline_user_args()
 	if args.size() > 0 and args[0] == "shots":
-		await _shots(args[1] if args.size() > 1 else "20,60", args[2] if args.size() > 2 else "smart")
+		await _shots(args[1] if args.size() > 1 else "20,60", args[2] if args.size() > 2 else "smart", args.slice(3))
 		return
 	if args.size() > 0 and args[0] == "trace":
 		await _trace(args[1], int(args[2]), args.slice(3))
@@ -50,6 +51,7 @@ func _init() -> void:
 		var bosses: Array[int] = []
 		var peaks: Array[int] = []
 		var first_losses: Array[int] = []
+		var coins: Array[int] = []
 		var frame_ms := 0.0
 		var frames := 0
 		for r in runs:
@@ -69,31 +71,46 @@ func _init() -> void:
 				if first_loss < 0.0 and game.lost > 0:
 					first_loss = game.elapsed
 			times.append(game.elapsed)
-			first_losses.append(roundi(first_loss))
 			waves.append(game.level + 1)
 			bosses.append(game.bosses)
 			peaks.append(peak)
+			first_losses.append(roundi(first_loss))
+			coins.append(game.coins_earned)
 			game.queue_free()
 			await process_frame
 		var sorted_times := times.duplicate()
 		sorted_times.sort()
-		print("%-8s жизнь: медиана %5.0f с (мин %4.0f, макс %4.0f) | волна %s | боссов %s | пик отряда %s | первая потеря, с %s | %.2f мс/кадр" % [
+		print("%-8s жизнь: медиана %5.0f с (мин %4.0f, макс %4.0f) | волна %s | боссов %s | пик отряда %s | первая потеря, с %s | монет %s | %.2f мс/кадр" % [
 			strategy, sorted_times[sorted_times.size() / 2], sorted_times[0], sorted_times[-1],
-			str(waves), str(bosses), str(peaks), str(first_losses), frame_ms / maxi(frames, 1)])
+			str(waves), str(bosses), str(peaks), str(first_losses), str(coins), frame_ms / maxi(frames, 1)])
 	quit()
 
 
+## Создаёт игру с копиями баланса. Особые параметры: mode=road, meta=N.
 func _make_game(packed: PackedScene, overrides: Array) -> Game:
 	var game: Game = packed.instantiate()
 	game.bot_mode = true
-	var balance: Balance = load("res://data/balance.tres").duplicate()
+	var lanes_balance: Balance = load("res://data/balance.tres").duplicate()
+	var road_balance: Balance = load("res://data/balance_road.tres").duplicate()
+	var road := false
+	var pairs := []
 	for item in overrides:
 		var pair: PackedStringArray = item.split("=")
-		if typeof(balance.get(pair[0])) == TYPE_INT:
-			balance.set(pair[0], int(pair[1]))
+		if pair[0] == "mode":
+			road = pair[1] == "road"
+		elif pair[0] == "meta":
+			game.bot_meta_level = int(pair[1])
 		else:
-			balance.set(pair[0], float(pair[1]))
-	game.balance = balance
+			pairs.append(pair)
+	var target := road_balance if road else lanes_balance
+	for pair in pairs:
+		if typeof(target.get(pair[0])) == TYPE_INT:
+			target.set(pair[0], int(pair[1]))
+		else:
+			target.set(pair[0], float(pair[1]))
+	game.balance_lanes = lanes_balance
+	game.balance_road = road_balance
+	game.start_mode = Game.Mode.ROAD if road else Game.Mode.LANES
 	root.add_child(game)
 	return game
 
@@ -110,8 +127,8 @@ func _steer(g: Game, strategy: String) -> void:
 		_human_timer -= DT
 		if _human_timer <= 0.0:
 			_human_timer = HUMAN_REACTION
-			# Человек видит панель издалека и идёт к ней заранее, с учётом реакции и пути пальца.
-			_human_target = _smart_target(g, 1.4) + _human_rng.randf_range(-HUMAN_AIM_ERROR, HUMAN_AIM_ERROR)
+			# Человек видит панель или дверь издалека и идёт к ней заранее.
+			_human_target = _plan(g, 1.4) + _human_rng.randf_range(-HUMAN_AIM_ERROR, HUMAN_AIM_ERROR)
 		g.squad.position.x = move_toward(g.squad.position.x, _human_target, HUMAN_FINGER_SPEED * DT)
 		g.squad.clamp_position()
 		return
@@ -123,9 +140,15 @@ func _steer(g: Game, strategy: String) -> void:
 		"right":
 			target = Geo.lane_center(Geo.LANE_RIGHT)
 		"smart":
-			target = _smart_target(g)
+			target = _plan(g, 0.7)
 	g.squad.position.x = move_toward(g.squad.position.x, target, FINGER_SPEED * DT)
 	g.squad.clamp_position()
+
+
+func _plan(g: Game, lookahead: float) -> float:
+	if g.mode == Game.Mode.LANES:
+		return _smart_target(g, lookahead)
+	return _road_target(g, lookahead)
 
 
 func _enemy_target(g: Game) -> float:
@@ -136,19 +159,39 @@ func _enemy_target(g: Game) -> float:
 		if e.dead[j] == 0 and e.pz[j] > best_z:
 			best_z = e.pz[j]
 			x = e.px[j]
-	return clampf(x, -1.3, 1.3)
+	var limit := Geo.field_half - 0.5
+	return clampf(x, -limit, limit)
 
 
-## lookahead — за сколько секунд до подхода панели или жетона идти к ним.
-func _smart_target(g: Game, lookahead := 0.7) -> float:
-	var fight_x := _enemy_target(g)
+## Сколько секунд полного огня нужно на врагов ближе 26 м (босс не считается).
+func _threat_time(g: Game) -> float:
 	var e := g.enemies
 	var threat := 0.0
 	for j in e.n:
-		if e.dead[j] == 0 and e.pz[j] > -26.0:
+		if e.dead[j] == 0 and j != e.boss and e.pz[j] > -26.0:
 			threat += e.hp[j]
-	var threat_time := threat / maxf(g.squad.dps(), 0.001)
-	var speed := g.balance.world_speed
+	return threat / maxf(g.squad.dps(), 0.001)
+
+
+## Босса видно издалека: если огня на него едва хватает до его прихода, бить его —
+## но сначала добить тех, кто уже рядом. Возвращает NAN, если босс подождёт.
+func _boss_target(g: Game, threat_time: float, _fight_x: float) -> float:
+	var e := g.enemies
+	if e.boss < 0 or threat_time > 0.8:
+		return NAN
+	var boss_time := e.hp[e.boss] / maxf(g.squad.dps(), 0.001)
+	var arrival := -e.pz[e.boss] / maxf(e.speed[e.boss], 0.001)
+	if boss_time > 0.35 * arrival:
+		var limit := Geo.field_half - 0.5
+		return clampf(e.px[e.boss], -limit, limit)
+	return NAN
+
+
+## «Три полосы». lookahead — за сколько секунд до подхода панели или жетона идти к ним.
+func _smart_target(g: Game, lookahead := 0.7) -> float:
+	var fight_x := _enemy_target(g)
+	var threat_time := _threat_time(g)
+	var speed := g.balance.world_speed_at(g.level)
 	var crate := g.lanes.nearest_crate()
 	var gate := g.lanes.nearest_gate()
 
@@ -160,12 +203,9 @@ func _smart_target(g: Game, lookahead := 0.7) -> float:
 			return Geo.lane_center(Geo.LANE_LEFT)
 		if gate.shown <= 0:
 			return maxf(fight_x, -1.3)
-	# Босса видно издалека: если огня на него едва хватает до его прихода, бить его сразу.
-	if e.boss >= 0:
-		var boss_time := e.hp[e.boss] / maxf(g.squad.dps(), 0.001)
-		var arrival := -e.pz[e.boss] / maxf(e.speed[e.boss], 0.001)
-		if boss_time > 0.45 * arrival or threat_time > 1.0:
-			return clampf(e.px[e.boss], -1.3, 1.3) if threat_time < 2.0 else fight_x
+	var boss_x := _boss_target(g, threat_time, fight_x)
+	if not is_nan(boss_x):
+		return boss_x
 	if threat_time > 1.5:
 		return fight_x
 	# Панель дешевле и даёт больше, поэтому сначала она. Ящик — если он не слишком дорогой
@@ -180,9 +220,71 @@ func _smart_target(g: Game, lookahead := 0.7) -> float:
 	return fight_x
 
 
+## «Одна полоса»: дверь стоит за врагами, поэтому сначала воевать — промахи
+## всё равно попадают в дверь за спинами врагов. Когда рядом никого — встать
+## напротив лучшей двери и расширять её. Перед самым рядом — войти в лучшую дверь.
+func _road_target(g: Game, lookahead := 0.7) -> float:
+	var fight_x := _enemy_target(g)
+	var threat_time := _threat_time(g)
+	var speed := g.balance.world_speed_at(g.level)
+	var row: Doors.Row = g.doors.next_row()
+	if row != null:
+		var arrive := -row.node.position.z / speed
+		if arrive < lookahead + 0.3 and threat_time < 2.0:
+			return _best_door_x(g, row)
+	var boss_x := _boss_target(g, threat_time, fight_x)
+	if not is_nan(boss_x):
+		return boss_x
+	if _nearest_enemy_z(g) > -40.0 or row == null:
+		return fight_x
+	return _best_door_x(g, row)
+
+
+func _nearest_enemy_z(g: Game) -> float:
+	var e := g.enemies
+	var best := -INF
+	for j in e.n:
+		if e.dead[j] == 0:
+			best = maxf(best, e.pz[j])
+	return best
+
+
+func _best_door_x(g: Game, row: Doors.Row) -> float:
+	var edges: PackedFloat32Array = g.doors.row_edges(row)
+	var count := g.squad.count
+	var best := 0
+	var best_score := -INF
+	for i in row.doors.size():
+		var d: Doors.Door = row.doors[i]
+		var score := 0.0
+		match d.kind:
+			Doors.Kind.ADD:
+				score = d.value
+			Doors.Kind.MUL:
+				score = count * (d.value - 1) * 0.9
+			Doors.Kind.SUB:
+				score = -d.value
+			Doors.Kind.DIV:
+				score = -count * 0.5
+			_:
+				score = 6.0 + count * 0.2
+				if d.locked:
+					# Запертую стоит брать, только если замок успеем прострелить.
+					var arrive := -row.node.position.z / g.balance.world_speed_at(g.level)
+					if d.lock_hp / maxf(g.squad.dps(), 0.001) > 0.5 * arrive:
+						score = 0.0
+		# Узкую дверь труднее попасть всей толпой.
+		score *= 0.6 + d.share
+		if score > best_score:
+			best_score = score
+			best = i
+	var limit := Geo.ROAD_HALF - g.squad.half_width_now
+	return clampf((edges[best * 2] + edges[best * 2 + 1]) * 0.5, -limit, limit)
+
+
 # ---------- забег по волнам ----------
 
-## Давление волны — сколько жизни слизней пришло за волну, делённое на то,
+## Давление волны — сколько жизни врагов пришло за волну, делённое на то,
 ## сколько отряд мог выбить за это время. Больше 1 — огня не хватает даже без панелей.
 func _trace(strategy: String, seed_value: int, overrides: Array) -> void:
 	var packed: PackedScene = load("res://scenes/main.tscn")
@@ -199,7 +301,7 @@ func _trace(strategy: String, seed_value: int, overrides: Array) -> void:
 	var fired0 := 0.0
 	var enemy0 := 0.0
 	var side0 := 0.0
-	print("волна   время  отряд   урон/с  давление  потери  ур.(ск/ур/рз)  огонь: слизни/бока/мимо")
+	print("волна   время  отряд   урон/с  давление  потери  ур.(ск/ур/рз)  огонь: враги/бока/мимо")
 	while game.state == Game.State.PLAYING and game.elapsed < MAX_TIME:
 		_steer(game, strategy)
 		await process_frame
@@ -225,20 +327,18 @@ func _trace(strategy: String, seed_value: int, overrides: Array) -> void:
 			lost0 = game.lost
 			dps_sum = 0.0
 			frames = 0
-	print("конец: %.0f с, волна %d, потеряно бойцов %d" % [game.elapsed, game.level + 1, game.lost])
+	print("конец: %.0f с, волна %d, потеряно бойцов %d, монет %d" % [game.elapsed, game.level + 1, game.lost, game.coins_earned])
 	quit()
 
 
 # ---------- снимки ----------
 
-func _shots(marks_text: String, strategy: String) -> void:
+func _shots(marks_text: String, strategy: String, overrides: Array) -> void:
 	var marks: Array[float] = []
 	for item in marks_text.split(","):
 		marks.append(float(item))
 	var packed: PackedScene = load("res://scenes/main.tscn")
-	var game: Game = packed.instantiate()
-	game.bot_mode = true
-	root.add_child(game)
+	var game: Game = _make_game(packed, overrides)
 	for i in 20:
 		await process_frame
 	root.get_texture().get_image().save_png("user://shot_menu.png")
@@ -249,7 +349,7 @@ func _shots(marks_text: String, strategy: String) -> void:
 		await process_frame
 		if game.elapsed >= marks[0]:
 			root.get_texture().get_image().save_png("user://shot_%d.png" % int(marks[0]))
-			print("t=%d волна=%d отряд=%d пуль=%d слизней=%d" % [int(game.elapsed), game.level + 1, game.squad.count, game.bullets.n, game.enemies.n])
+			print("t=%d волна=%d отряд=%d пуль=%d врагов=%d" % [int(game.elapsed), game.level + 1, game.squad.count, game.bullets.n, game.enemies.n])
 			marks.pop_front()
 	print("снимки: ", ProjectSettings.globalize_path("user://"))
 	quit()
