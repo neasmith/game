@@ -13,16 +13,31 @@ You lead a squad down a road. The squad shoots on its own; you drag it left and 
 
 ## Status
 
-Playable prototype on simple shapes. The squad grows and shrinks, number gates can be shot to improve them, enemies cost you soldiers, and the best score is saved. Next: balance.
+The whole loop works on simple shapes; now it is being balanced.
+
+- Every soldier shoots. Up to 40 are drawn; beyond that, bullets get stronger.
+- Enemies come in groups across the wide right lane, so you have to move to hit them. They get tougher over time.
+- Gates in the narrow left lane are pumped by shooting them, up to a cap that grows over time.
+- Standing still loses fast; good play lasts several times longer (checked with a bot, see below).
 
 | Stage | What | State |
 |---|---|---|
 | 0 | Setup: engine, repository, empty project | done |
 | 1 | Prototype on simple shapes: move, shoot, enemies, restart | done |
-| 2 | Number gates, growing squad, score | done, being tested |
-| 3 | Balance | next |
+| 2 | Number gates, growing squad, score | done |
+| 3 | Balance | in progress |
 | 4 | Look and sound | — |
 | 5 | App Store | — |
+
+### Balance bot
+
+`tools/balance_bot.gd` plays the game faster than real time in five styles and reports how long each survives:
+
+```
+godot --headless --fixed-fps 30 --path . --script tools/balance_bot.gd -- idle,fighter,split,left,smart 7
+```
+
+Current median survival: idle 17 s, always split 14 s, always left 32 s, fight only 42 s, smart 92 s.
 
 ## Tech
 
@@ -41,5 +56,6 @@ Playable prototype on simple shapes. The squad grows and shrinks, number gates c
 - `project.godot` — project settings
 - `scenes/main.tscn` — main scene
 - `scripts/main.gd` — game logic; tuning numbers are editable in the Inspector on the `Main` node
+- `tools/balance_bot.gd` — balance bot (not part of the game)
 - `icon.svg` — placeholder app icon
 - `export_presets.cfg` — iOS export settings
