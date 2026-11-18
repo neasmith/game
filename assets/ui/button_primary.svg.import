@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cpolbaq3x5q4i"
-path="res://.godot/imported/distance.svg-55baab4b9680274d167f059e1542a1fa.ctex"
+uid="uid://bh4kd7g766ees"
+path="res://.godot/imported/button_primary.svg-1a4bd332602d2a9ca09d062b0652b311.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/icons/distance.svg"
-dest_files=["res://.godot/imported/distance.svg-55baab4b9680274d167f059e1542a1fa.ctex"]
+source_file="res://assets/ui/button_primary.svg"
+dest_files=["res://.godot/imported/button_primary.svg-1a4bd332602d2a9ca09d062b0652b311.ctex"]
 
 [params]
 

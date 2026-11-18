@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">
+<polygon points="183.7,119.8 191.5,137.9 173.2,145.1" fill="#4b4f5c" stroke="#120f14" stroke-width="4" stroke-linejoin="round"/>
+<polygon points="145.1,173.2 137.9,191.5 119.8,183.7" fill="#4b4f5c" stroke="#120f14" stroke-width="4" stroke-linejoin="round"/>
+<polygon points="80.2,183.7 62.1,191.5 54.9,173.2" fill="#4b4f5c" stroke="#120f14" stroke-width="4" stroke-linejoin="round"/>
+<polygon points="26.8,145.1 8.5,137.9 16.3,119.8" fill="#4b4f5c" stroke="#120f14" stroke-width="4" stroke-linejoin="round"/>
+<polygon points="16.3,80.2 8.5,62.1 26.8,54.9" fill="#4b4f5c" stroke="#120f14" stroke-width="4" stroke-linejoin="round"/>
+<polygon points="54.9,26.8 62.1,8.5 80.2,16.3" fill="#4b4f5c" stroke="#120f14" stroke-width="4" stroke-linejoin="round"/>
+<polygon points="119.8,16.3 137.9,8.5 145.1,26.8" fill="#4b4f5c" stroke="#120f14" stroke-width="4" stroke-linejoin="round"/>
+<polygon points="173.2,54.9 191.5,62.1 183.7,80.2" fill="#4b4f5c" stroke="#120f14" stroke-width="4" stroke-linejoin="round"/>
+
+<circle cx="100" cy="100" r="88" fill="#120f14"/>
+<circle cx="100" cy="100" r="80" fill="#4b4f5c"/>
+<circle cx="100" cy="100" r="70" fill="#25324a"/>
+<!-- голова крысы -->
+<path d="M42,128 C40,100 58,80 86,78 L150,96 C162,100 168,110 160,118 L118,140 C96,152 58,150 42,128 Z" fill="#666b7c" stroke="#120f14" stroke-width="5" stroke-linejoin="round"/>
+<path d="M150,96 C164,99 170,108 162,116 L152,121 Z" fill="#c07a84"/>
+<path d="M58,82 C50,58 66,48 80,60 C84,66 84,74 82,80 Z" fill="#666b7c" stroke="#120f14" stroke-width="5" stroke-linejoin="round"/>
+<path d="M62,78 C58,62 68,58 76,66 C78,70 78,74 77,78 Z" fill="#c07a84"/>
+<polygon points="98,96 120,92 112,106" fill="#ffd94a" stroke="#120f14" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="128,126 134,140 140,124" fill="#f2e6c8" stroke="#120f14" stroke-width="3"/>
+<polygon points="142,120 148,132 152,118" fill="#f2e6c8" stroke="#120f14" stroke-width="3"/>
+<!-- корона -->
+<polygon points="62,62 70,30 86,50 98,24 110,50 124,32 126,66" fill="#fdb229" stroke="#120f14" stroke-width="5" stroke-linejoin="round"/>
+<circle cx="98" cy="54" r="6" fill="#e2352b" stroke="#120f14" stroke-width="3"/>
+
+</svg>

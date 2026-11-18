@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cmxwwqb7a6wrg"
-path="res://.godot/imported/slime.svg-51029276f0c9b9ca0e8cd0471caa23c7.ctex"
+uid="uid://csn2p8w1mcmk2"
+path="res://.godot/imported/tile_gold.svg-1a9162b866c0b1cfa2dfafc287647076.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/icons/slime.svg"
-dest_files=["res://.godot/imported/slime.svg-51029276f0c9b9ca0e8cd0471caa23c7.ctex"]
+source_file="res://assets/ui/tile_gold.svg"
+dest_files=["res://.godot/imported/tile_gold.svg-1a9162b866c0b1cfa2dfafc287647076.ctex"]
 
 [params]
 

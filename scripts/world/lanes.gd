@@ -11,10 +11,10 @@ enum Reward { FIRE_RATE, DAMAGE, SPREAD, REINFORCE }
 
 const REWARD_NAMES := ["СКОРОСТЬ", "УРОН", "РАЗБРОС", "ПОДМОГА"]
 const REWARD_COLORS := [
-	Color(1.0, 0.78, 0.1),
-	Color(1.0, 0.4, 0.26),
-	Color(0.2, 0.8, 0.9),
-	Color(0.35, 0.6, 1.0),
+	Color("ff9a2e"),
+	Color("ff5a3a"),
+	Color("ffd45c"),
+	Color("f7ead0"),
 ]
 const REWARD_ICONS := [
 	"res://assets/icons/fire_rate.svg",
@@ -32,7 +32,7 @@ const CRATE_DEPTH := 0.5
 class Gate:
 	var node: Node3D
 	var panel: MeshInstance3D
-	var material: StandardMaterial3D
+	var material: ShaderMaterial
 	var label: Label3D
 	var max_label: Label3D
 	var value := 0.0
@@ -66,11 +66,9 @@ var crates: Array = []
 
 var _icons: Array[Texture2D] = []
 var _time := 0.0
-var _post_mesh: CylinderMesh
-var _bar_mesh: BoxMesh
+var _frame_mesh: ArrayMesh
 var _panel_mesh: BoxMesh
-var _crate_mesh: BoxMesh
-var _band_mesh: BoxMesh
+var _chest_mesh: ArrayMesh
 var _ring_mesh: TorusMesh
 
 
@@ -80,33 +78,45 @@ func setup(game_ref, balance_ref: Balance) -> void:
 	for path in REWARD_ICONS:
 		_icons.append(load(path))
 
-	_post_mesh = CylinderMesh.new()
-	_post_mesh.top_radius = 0.07
-	_post_mesh.bottom_radius = 0.08
-	_post_mesh.height = 1.95
-	_post_mesh.radial_segments = 8
-	_post_mesh.material = Style.material(Color(0.95, 0.95, 0.98), 0.35)
-
-	_bar_mesh = BoxMesh.new()
-	_bar_mesh.size = Vector3(GATE_WIDTH + 0.22, 0.14, 0.14)
-	_bar_mesh.material = _post_mesh.material
-
+	_frame_mesh = _build_frame()
 	_panel_mesh = BoxMesh.new()
 	_panel_mesh.size = Vector3(GATE_WIDTH, GATE_HEIGHT, 0.06)
-
-	_crate_mesh = BoxMesh.new()
-	_crate_mesh.size = Vector3(1.4, 1.0, 0.9)
-	_crate_mesh.material = Style.material(Color(0.78, 0.55, 0.3), 0.8)
-
-	_band_mesh = BoxMesh.new()
-	_band_mesh.size = Vector3(1.44, 0.13, 0.94)
-	_band_mesh.material = Style.material(Color(0.5, 0.32, 0.16), 0.8)
+	_chest_mesh = _build_chest()
 
 	_ring_mesh = TorusMesh.new()
 	_ring_mesh.inner_radius = 0.42
 	_ring_mesh.outer_radius = 0.56
 	_ring_mesh.rings = 24
 	_ring_mesh.ring_segments = 6
+
+
+## Арка-часовенка: каменные столбы со свечами и перекладина с крышей-щипцом.
+func _build_frame() -> ArrayMesh:
+	var k := MeshKit.new()
+	for side: float in [-1.0, 1.0]:
+		var x := side * (GATE_WIDTH * 0.5 + 0.1)
+		k.add(MeshKit.box(Vector3(0.24, 1.95, 0.26)), MeshKit.at(Vector3(x, 0.975, 0)), Style.STONE)
+		k.add(MeshKit.box(Vector3(0.32, 0.1, 0.32)), MeshKit.at(Vector3(x, 0.05, 0)), Style.STONE_DARK)
+		k.add(MeshKit.cyl(0.045, 0.05, 0.18, 6), MeshKit.at(Vector3(x, 2.23, 0)), Color(0.92, 0.86, 0.7))
+		k.add(MeshKit.cyl(0.0, 0.05, 0.14, 6), MeshKit.at(Vector3(x, 2.39, 0)), Style.FLAME, 0, MeshKit.FLAME)
+	k.add(MeshKit.box(Vector3(GATE_WIDTH + 0.56, 0.2, 0.3)), MeshKit.at(Vector3(0, 2.04, 0)), Style.STONE_DARK)
+	k.add(MeshKit.prism(Vector3(0.8, 0.42, 0.3)), MeshKit.at(Vector3(0, 2.35, 0)), Style.ROOF)
+	return k.build()
+
+
+## Сундук: тёмное дерево, железные полосы, золотой замок.
+func _build_chest() -> ArrayMesh:
+	var k := MeshKit.new()
+	var wood := Color(0.42, 0.27, 0.16)
+	k.add(MeshKit.box(Vector3(1.3, 0.72, 0.86)), MeshKit.at(Vector3(0, 0.36, 0)), wood)
+	k.add(MeshKit.cyl(0.43, 0.43, 1.3, 10), MeshKit.at(Vector3(0, 0.72, 0), Vector3(0, 0, PI / 2.0)), wood.darkened(0.1))
+	for x: float in [-0.45, 0.45]:
+		k.add(MeshKit.box(Vector3(0.1, 0.74, 0.88)), MeshKit.at(Vector3(x, 0.37, 0)), Style.IRON)
+		k.add(MeshKit.cyl(0.445, 0.445, 0.1, 10), MeshKit.at(Vector3(x, 0.72, 0), Vector3(0, 0, PI / 2.0)), Style.IRON)
+	k.add(MeshKit.box(Vector3(1.34, 0.08, 0.9)), MeshKit.at(Vector3(0, 0.05, 0)), Style.IRON)
+	k.add(MeshKit.box(Vector3(0.22, 0.26, 0.05)), MeshKit.at(Vector3(0, 0.66, 0.44)), Style.GOLD)
+	k.add(MeshKit.box(Vector3(0.05, 0.09, 0.02)), MeshKit.at(Vector3(0, 0.64, 0.47)), Color(0.08, 0.05, 0.03))
+	return k.build()
 
 
 func reset() -> void:
@@ -127,19 +137,11 @@ func spawn_gate(level: int, z := Geo.SPAWN_Z) -> void:
 	g.per_damage = (g.top - g.value) / balance.gate_cost_at(level, game.squad.dps())
 	g.node = Node3D.new()
 	g.node.position = Vector3(Geo.lane_center(Geo.LANE_LEFT), 0.0, z)
-	for side in [-1.0, 1.0]:
-		var post := MeshInstance3D.new()
-		post.mesh = _post_mesh
-		post.position = Vector3(side * (GATE_WIDTH * 0.5 + 0.05), 0.975, 0.0)
-		g.node.add_child(post)
-	var bar := MeshInstance3D.new()
-	bar.mesh = _bar_mesh
-	bar.position.y = 1.95
-	g.node.add_child(bar)
+	var frame := MeshInstance3D.new()
+	frame.mesh = _frame_mesh
+	g.node.add_child(frame)
 
-	g.material = StandardMaterial3D.new()
-	g.material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	g.material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	g.material = Style.glass_material(Color(0.5, 0.5, 0.55, 0.45))
 	g.panel = MeshInstance3D.new()
 	g.panel.mesh = _panel_mesh
 	g.panel.material_override = g.material
@@ -150,9 +152,9 @@ func spawn_gate(level: int, z := Geo.SPAWN_Z) -> void:
 	g.label = Style.label3d(220)
 	g.label.position = Vector3(0.0, 0.95, 0.1)
 	g.node.add_child(g.label)
-	g.max_label = Style.label3d(80, Style.GOLD)
+	g.max_label = Style.label3d(80, Style.CANDLE)
 	g.max_label.text = "МАКС"
-	g.max_label.position = Vector3(0.0, 2.35, 0.0)
+	g.max_label.position = Vector3(0.0, 2.8, 0.0)
 	g.node.add_child(g.max_label)
 
 	add_child(g.node)
@@ -171,14 +173,14 @@ func _update_gate(g: Gate, force := false) -> void:
 	g.max_label.visible = full
 	var color: Color
 	if full:
-		color = Color(0.3, 1.0, 0.45, 0.78)
+		color = Color(1.0, 0.82, 0.38, 0.72)
 	elif shown > 0:
-		color = Color(0.25, 0.85, 0.4, 0.55)
+		color = Color(1.0, 0.7, 0.28, 0.55)
 	elif shown < 0:
-		color = Color(1.0, 0.25, 0.25, 0.55)
+		color = Color(0.82, 0.2, 0.12, 0.55)
 	else:
-		color = Color(0.7, 0.7, 0.75, 0.5)
-	g.material.albedo_color = color
+		color = Color(0.45, 0.5, 0.58, 0.45)
+	g.material.set_shader_parameter("tint", color)
 
 
 func _pump(g: Gate, damage: float) -> void:
@@ -204,17 +206,11 @@ func spawn_crate(level: int, reward: int, z := Geo.SPAWN_Z) -> void:
 	c.body = Node3D.new()
 	c.node.add_child(c.body)
 	var box := MeshInstance3D.new()
-	box.mesh = _crate_mesh
-	box.position.y = 0.5
+	box.mesh = _chest_mesh
 	c.body.add_child(box)
-	for y in [0.2, 0.8]:
-		var band := MeshInstance3D.new()
-		band.mesh = _band_mesh
-		band.position.y = y
-		c.body.add_child(band)
 
 	c.label = Style.label3d(170)
-	c.label.position = Vector3(0.0, 0.55, 0.55)
+	c.label.position = Vector3(0.0, 0.6, 0.6)
 	c.node.add_child(c.label)
 
 	c.icon = Sprite3D.new()
@@ -262,7 +258,7 @@ func _break_crate(c: Crate) -> void:
 	c.name_label.position.y = 1.75
 	c.ring = MeshInstance3D.new()
 	c.ring.mesh = _ring_mesh
-	c.ring.material_override = Style.glow_material(REWARD_COLORS[c.reward], 1.6)
+	c.ring.material_override = Style.glow_material(REWARD_COLORS[c.reward], 2.0)
 	c.ring.position.y = 0.08
 	c.node.add_child(c.ring)
 	game.on_crate_broken(c.reward, c.node.position)

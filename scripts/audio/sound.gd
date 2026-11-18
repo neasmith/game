@@ -8,14 +8,14 @@ extends Node
 ## Все звуки сгенерированы скриптом tools/gen_audio.py.
 
 const NAMES := [
-	"shot", "squish", "pump", "gate_good", "gate_bad", "crate_hit", "crate_break",
+	"shot", "squeak", "ignite", "pump", "gate_good", "gate_bad", "crate_hit", "crate_break",
 	"token", "loss", "boss_warn", "boss_die", "bomb", "tap", "game_over", "record", "wave",
 ]
 ## Звуки со своим плеером и минимальной паузой между повторами.
 const DEDICATED := {"shot": 0.075, "pump": 0.055, "crate_hit": 0.07}
-const MIN_GAP := {"squish": 0.04, "loss": 0.08}
+const MIN_GAP := {"squeak": 0.045, "loss": 0.08, "ignite": 0.2}
 const VOLUME := {
-	"shot": -17.0, "squish": -6.0, "pump": -10.0, "crate_hit": -7.0, "crate_break": -3.0,
+	"shot": -16.0, "squeak": -8.0, "ignite": -6.0, "pump": -10.0, "crate_hit": -7.0, "crate_break": -3.0,
 	"gate_good": -3.0, "gate_bad": -3.0, "token": -2.0, "loss": -4.0, "tap": -6.0,
 	"boss_warn": -2.0, "boss_die": 0.0, "bomb": 0.0, "game_over": -2.0, "record": -1.0, "wave": -5.0,
 }

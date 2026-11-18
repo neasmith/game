@@ -136,18 +136,33 @@ def save(name, x, quality=5):
 # ---------------------------------------------------------------- эффекты
 
 def sfx_shot():
-    d = 0.06
-    tone = osc(sweep(1900, 700, d), d, "triangle") * env(d, decay=0.018)
-    click = highpass(noise(d), 3000) * env(d, decay=0.006) * 0.5
-    return finish(mix(tone, click), 0.7)
+    # Искра огня: короткий шорох пламени и тёплый щелчок.
+    d = 0.07
+    fwip = bandpass(noise(d), 900, 4200) * env(d, attack=0.004, decay=0.02) * 0.9
+    tone = osc(sweep(900, 380, d), d, "triangle") * env(d, decay=0.016) * 0.6
+    return finish(mix(fwip, tone), 0.7)
 
 
-def sfx_squish():
-    d = 0.2
-    wobble = 1 + 0.08 * np.sin(2 * np.pi * 30 * t_axis(d))
-    blop = osc(sweep(620, 110, d) * wobble, d) * env(d, decay=0.07)
-    wet = lowpass(noise(d), 1400) * env(d, decay=0.03) * 0.8
-    return finish(mix(blop, wet))
+def sfx_squeak():
+    # Крыса: короткий писк и глухой «пых» огня.
+    d = 0.22
+    t = t_axis(d)
+    f = sweep(2600, 1500, d) * (1 + 0.06 * np.sin(2 * np.pi * 38 * t))
+    squeak = osc(f, d, "triangle") * env(d, attack=0.003, decay=0.05) * 0.55
+    puff = lowpass(noise(d), 900) * env(d, attack=0.002, decay=0.045) * 0.9
+    return finish(mix(squeak, puff), 0.85)
+
+
+def sfx_ignite():
+    # Фонарь загорается: вдох пламени и треск.
+    d = 0.55
+    t = t_axis(d)
+    swell = bandpass(noise(d), 300, 2500) * np.sin(np.linspace(0, np.pi, len(t))) ** 1.5 * 0.7
+    crackle = np.zeros(len(t))
+    for at in rng.uniform(0.1, 0.45, 9):
+        place(crackle, highpass(noise(0.012), 2500) * env(0.012, decay=0.003) * rng.uniform(0.3, 0.8), at)
+    glow = osc(midi(64), d, "sine") * env(d, attack=0.08, decay=0.25) * 0.25
+    return finish(mix(swell, crackle, glow), 0.75)
 
 
 def sfx_pump():
@@ -276,24 +291,25 @@ def sfx_wave():
 
 # ---------------------------------------------------------------- музыка
 
-BPM = 128
+BPM = 116
 STEP = 60.0 / BPM / 2  # восьмая
 BARS = 16
 BAR = STEP * 8
-CHORDS = [(57, 60, 64), (53, 57, 60), (48, 52, 55), (55, 59, 62)]  # Am F C G
+# Ре минор с гармоническим ля мажором: тревожно, но с движением вперёд.
+CHORDS = [(50, 53, 57), (46, 50, 53), (43, 46, 50), (45, 49, 52)]  # Dm Bb Gm A
 
-# Мелодии: 8 восьмых на такт, None — продолжение предыдущей ноты, 0 — пауза.
+# Мелодии (колокольчик): 8 восьмых на такт, None — продолжение ноты, 0 — пауза.
 MELODY_A = [
-    [69, None, 72, None, 76, None, 74, 72],
-    [72, None, 69, None, 65, None, 69, 72],
-    [76, None, 79, None, 76, 74, 72, None],
-    [74, None, 71, None, 67, None, 71, 74],
+    [74, None, 77, None, 76, 74, 73, None],
+    [74, None, 70, None, 69, None, 0, 0],
+    [67, None, 70, None, 74, None, 72, 70],
+    [69, None, 73, None, 76, None, None, 0],
 ]
 MELODY_B = [
-    [76, None, 76, 74, 72, None, 69, None],
-    [77, None, 76, None, 72, None, 69, None],
-    [79, None, 76, None, 72, None, 76, 79],
-    [74, None, None, 71, None, 67, 71, None],
+    [81, None, 79, 77, 76, None, 74, None],
+    [77, None, 74, None, 70, None, 74, 77],
+    [79, None, 77, None, 74, None, 70, 74],
+    [73, None, None, 76, None, 73, 69, None],
 ]
 
 
@@ -320,7 +336,15 @@ def note(n, length, shape, duty=0.5, decay=None, vibrato=0.0):
     return tone * e
 
 
-def render_melody(track, phrases, start_bar, shape, duty, gain, vibrato=0.006):
+def bell(n, length, gain):
+    """Колокольчик: основной тон и негармонический обертон, быстрое затухание."""
+    t = t_axis(length)
+    f = midi(n)
+    tone = np.sin(2 * np.pi * f * t) + 0.35 * np.sin(2 * np.pi * f * 2.76 * t) * np.exp(-t * 9)
+    return tone * env(length, attack=0.003, decay=0.35, release=0.05) * gain
+
+
+def render_melody(track, phrases, start_bar, gain):
     steps = [s for bar in phrases for s in bar]
     i = 0
     while i < len(steps):
@@ -331,62 +355,66 @@ def render_melody(track, phrases, start_bar, shape, duty, gain, vibrato=0.006):
         length = 1
         while i + length < len(steps) and steps[i + length] is None:
             length += 1
-        dur = length * STEP * 0.95
-        tone = note(n, dur, shape, duty, decay=0.5, vibrato=vibrato) * gain
-        tone += note(n + 12, dur, "triangle", decay=0.25) * gain * 0.25
-        place(track, tone, (start_bar * 8 + i) * STEP)
+        dur = max(length * STEP, 0.6)
+        place(track, bell(n, dur, gain), (start_bar * 8 + i) * STEP)
         i += length
+
+
+def pad(chord, length):
+    """Хор-подложка: расстроенные пилы аккорда за мягким фильтром."""
+    out = np.zeros(int(length * SR))
+    for n in chord:
+        for detune in (-0.12, 0.0, 0.12):
+            out += osc(midi(n + 12) * 2 ** (detune / 12), length, "saw") * 0.12
+    out = lowpass(out, 1100)
+    return out * env(length, attack=0.25, release=0.3)
 
 
 def music():
     total = BAR * BARS
-    tail = 1.5
+    tail = 2.0
     out = np.zeros(int((total + tail) * SR))
     drums = np.zeros_like(out)
     bass = np.zeros_like(out)
-    arp = np.zeros_like(out)
+    pads = np.zeros_like(out)
     lead = np.zeros_like(out)
 
     kick, snare = drum_kick(), drum_snare()
-    hat, open_hat = drum_hat(), drum_hat(True)
+    hat = drum_hat()
     for bar in range(BARS):
         chord = CHORDS[bar % 4]
         root = chord[0] - 12
+        place(pads, pad(chord, BAR * 1.05) * 0.5, bar * BAR)
         for s in range(8):
             at = (bar * 8 + s) * STEP
-            # Ударные: бочка на 1 и 3 (+ подтяжка), малый на 2 и 4, хэт восьмыми.
-            if s in (0, 4) or (s == 7 and bar % 2 == 1):
+            # Ударные: тяжёлая бочка, редкий малый, шорох шагов восьмыми.
+            if s in (0, 3, 4) or (s == 6 and bar % 2 == 1):
                 place(drums, kick, at)
             if s in (2, 6):
-                place(drums, snare * 0.55, at)
-            place(drums, (open_hat if s % 2 == 1 and bar % 4 == 3 else hat) * (0.12 if s % 2 else 0.08), at)
-            # Бас: восьмые с октавным подскоком.
-            b = root + (12 if s % 2 == 1 else 0)
-            place(bass, note(b, STEP * 0.9, "square", 0.25, decay=0.12) * 0.3, at)
-            # Арпеджио шестнадцатыми, тихо.
-            for half in range(2):
-                n = chord[(s * 2 + half) % 3] + 12
-                place(arp, note(n, STEP * 0.45, "triangle", decay=0.06) * 0.1, at + half * STEP / 2)
-    # Мелодия в тактах 5–8 и 13–16, подголосок в 9–12.
-    render_melody(lead, MELODY_A, 4, "square", 0.5, 0.17)
-    render_melody(lead, MELODY_B, 12, "square", 0.5, 0.17)
-    counter = [[c[2] + 12, None, None, None, c[1] + 12, None, None, None] for c in CHORDS]
-    render_melody(lead, counter, 8, "triangle", 0.5, 0.16, 0.0)
+                place(drums, snare * 0.45, at)
+            place(drums, hat * (0.1 if s % 2 else 0.06), at)
+            # Бас: пульс восьмыми, на сильных долях на октаву ниже.
+            b = root - (12 if s in (0, 4) else 0)
+            place(bass, note(b, STEP * 0.85, "square", 0.3, decay=0.1) * 0.32, at)
+    # Колокольчик: тема в тактах 5–8 и 13–16, ответ в 9–12.
+    render_melody(lead, MELODY_A, 4, 0.22)
+    render_melody(lead, MELODY_B, 12, 0.22)
+    render_melody(lead, MELODY_A[2:] + MELODY_A[:2], 8, 0.14)
 
-    # Общий мягкий фильтр: музыка звучит под эффектами и не должна утомлять.
-    out = lowpass(drums * 0.9 + bass + arp + lowpass(lead, 4500), 6500, order=4)
+    lead = echo(lead, 0.19, 0.32, 4)[: len(out)]
+    out = lowpass(drums * 0.85 + bass + pads + lead, 6000, order=4)
     # Склеиваем хвост с началом, чтобы петля была бесшовной.
     loop = out[: int(total * SR)].copy()
     rest = out[int(total * SR):]
     loop[: len(rest)] += rest
-    loop = np.tanh(loop * 1.4) / np.tanh(1.4)
+    loop = np.tanh(loop * 1.3) / np.tanh(1.3)
     loop /= np.max(np.abs(loop))
     return loop * 0.85
 
 
 def main():
     effects = {
-        "shot": sfx_shot, "squish": sfx_squish, "pump": sfx_pump, "gate_good": sfx_gate_good,
+        "shot": sfx_shot, "squeak": sfx_squeak, "ignite": sfx_ignite, "pump": sfx_pump, "gate_good": sfx_gate_good,
         "gate_bad": sfx_gate_bad, "crate_hit": sfx_crate_hit, "crate_break": sfx_crate_break,
         "token": sfx_token, "loss": sfx_loss, "boss_warn": sfx_boss_warn, "boss_die": sfx_boss_die,
         "bomb": sfx_bomb, "tap": sfx_tap, "game_over": sfx_game_over, "record": sfx_record, "wave": sfx_wave,

@@ -14,21 +14,19 @@ signal mode_selected(mode: int)
 signal purchase_requested(item_id: String)
 signal shop_opened
 
-const BLUE := Color(0.42, 0.68, 1.0)
-const PURPLE := Color(0.78, 0.52, 1.0)
-const PANEL := Color(0.09, 0.07, 0.2, 0.86)
-const PRIMARY := Color(0.24, 0.55, 1.0)
-const SECONDARY := Color(1.0, 1.0, 1.0, 0.16)
-
+## Картинки интерфейса (рисунки в стиле UI-кита «Последнего огня»).
+const UI := ["button_primary", "button_secondary", "button_dark", "panel", "tile", "tile_blue", "banner", "bar_frame", "rat_king"]
 const ICONS := [
-	"fire_rate", "damage", "spread", "squad", "slime", "crown", "distance", "coin", "door",
+	"fire_rate", "damage", "spread", "squad", "rat", "crown", "coin",
 	"pause", "sound_on", "sound_off", "vibration_on", "vibration_off",
 ]
 const MODE_TITLES := ["ТРИ ПОЛОСЫ", "ОДНА ПОЛОСА"]
 const MODE_HINTS := [
-	"Слева панели роста, справа ящики, в центре враги",
-	"Враги и двери по всей дороге. Отряд делится",
+	"Слева часовни, справа сундуки, в центре крысы",
+	"Крысы и двери по всей дороге. Толпа делится",
 ]
+## Тёмно-коричневый для надписей на пергаменте.
+const INK := Color("2b1a12")
 
 var hud: Control
 var menu: Control
@@ -38,6 +36,7 @@ var over_menu: Control
 var _safe_top := 0.0
 var _safe_bottom := 0.0
 var _icons := {}
+var _ui := {}
 var _time := 0.0
 
 var _distance: Label
@@ -45,7 +44,9 @@ var _best: Label
 var _upgrade_items: Array[Control] = []
 var _upgrade_labels: Array[Label] = []
 var _boss_box: Control
-var _boss_bar: ProgressBar
+var _boss_fill: ColorRect
+var _boss_shine: ColorRect
+var _boss_ratio := 1.0
 var _banner: Label
 var _banner_sub: Label
 var _banner_tween: Tween
@@ -82,6 +83,8 @@ func setup() -> void:
 	layer = 10
 	for icon_name in ICONS:
 		_icons[icon_name] = load("res://assets/icons/%s.svg" % icon_name)
+	for ui_name in UI:
+		_ui[ui_name] = load("res://assets/ui/%s.svg" % ui_name)
 	_compute_safe_area()
 	hud = _build_hud()
 	menu = _build_menu()
@@ -125,7 +128,7 @@ func _screen() -> Control:
 	return root
 
 
-func _settings(size: int, display := true, color := Color.WHITE, outline := -1) -> LabelSettings:
+func _settings(size: int, display := true, color := Style.TEXT, outline := -1) -> LabelSettings:
 	var settings := LabelSettings.new()
 	settings.font = Style.display_font() if display else Style.body_font(600)
 	settings.font_size = size
@@ -135,7 +138,7 @@ func _settings(size: int, display := true, color := Color.WHITE, outline := -1) 
 	return settings
 
 
-func _label(text: String, size: int, display := true, color := Color.WHITE, outline := -1) -> Label:
+func _label(text: String, size: int, display := true, color := Style.TEXT, outline := -1) -> Label:
 	var label := Label.new()
 	label.text = text
 	label.label_settings = _settings(size, display, color, outline)
@@ -143,48 +146,60 @@ func _label(text: String, size: int, display := true, color := Color.WHITE, outl
 	return label
 
 
-func _style(color: Color, radius := 36) -> StyleBoxFlat:
-	var box := StyleBoxFlat.new()
-	box.bg_color = color
-	box.set_corner_radius_all(radius)
-	box.content_margin_left = 48
-	box.content_margin_right = 48
-	box.content_margin_top = 22
-	box.content_margin_bottom = 26
+## Рамка из картинки, которая тянется серединой (углы остаются как нарисованы).
+func _frame(ui_name: String, margin: float, content: Vector4 = Vector4(48, 22, 48, 26), tint := Color.WHITE) -> StyleBoxTexture:
+	var box := StyleBoxTexture.new()
+	box.texture = _ui[ui_name]
+	box.set_texture_margin_all(margin)
+	box.content_margin_left = content.x
+	box.content_margin_top = content.y
+	box.content_margin_right = content.z
+	box.content_margin_bottom = content.w
+	box.modulate_color = tint
 	return box
+
+
+func _panel_style(pad := 56.0) -> StyleBoxTexture:
+	return _frame("panel", 64, Vector4(pad, pad - 6, pad, pad))
+
+
+func _button_styles(button: Button, ui_name: String) -> void:
+	var content := Vector4(54, 20, 54, 32)
+	button.add_theme_stylebox_override("normal", _frame(ui_name, 60, content))
+	button.add_theme_stylebox_override("hover", _frame(ui_name, 60, content))
+	button.add_theme_stylebox_override("pressed", _frame(ui_name, 60, content, Color(0.78, 0.78, 0.78)))
+	button.add_theme_stylebox_override("disabled", _frame(ui_name, 60, content, Color(0.6, 0.6, 0.6, 0.85)))
+	button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 
 
 func _button(text: String, primary: bool) -> Button:
 	var button := Button.new()
 	button.text = text
-	button.custom_minimum_size = Vector2(560, 132)
-	var base := PRIMARY if primary else SECONDARY
-	button.add_theme_stylebox_override("normal", _style(base))
-	button.add_theme_stylebox_override("hover", _style(base.lightened(0.12)))
-	button.add_theme_stylebox_override("pressed", _style(base.darkened(0.2)))
-	button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	button.custom_minimum_size = Vector2(560, 136)
+	_button_styles(button, "button_primary" if primary else "button_secondary")
 	button.add_theme_font_override("font", Style.display_font())
-	button.add_theme_font_size_override("font_size", 58)
-	button.add_theme_color_override("font_color", Color.WHITE)
-	button.add_theme_color_override("font_pressed_color", Color(0.9, 0.9, 0.9))
-	button.add_theme_color_override("font_hover_color", Color.WHITE)
-	button.add_theme_constant_override("outline_size", 10)
+	button.add_theme_font_size_override("font_size", 56)
+	for state in ["font_color", "font_hover_color", "font_focus_color", "font_hover_pressed_color"]:
+		button.add_theme_color_override(state, Style.TEXT)
+	button.add_theme_color_override("font_pressed_color", Style.TEXT.darkened(0.15))
+	button.add_theme_color_override("font_disabled_color", Style.TEXT.darkened(0.3))
+	button.add_theme_constant_override("outline_size", 12)
 	button.add_theme_color_override("font_outline_color", Style.OUTLINE)
 	return button
 
 
+## Кнопка-значок на плитке (пауза, звук, вибрация).
 func _icon_button(icon_name: String, size := 120.0) -> Button:
 	var button := Button.new()
 	button.icon = _icons[icon_name]
 	button.expand_icon = true
 	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	button.custom_minimum_size = Vector2(size, size)
-	var flat := _style(Color(0.08, 0.06, 0.18, 0.45), int(size / 2))
-	for side in ["left", "right", "top", "bottom"]:
-		flat.set("content_margin_" + side, size * 0.18)
-	button.add_theme_stylebox_override("normal", flat)
-	button.add_theme_stylebox_override("hover", flat)
-	button.add_theme_stylebox_override("pressed", flat)
+	var pad := size * 0.2
+	var content := Vector4(pad, pad, pad, pad)
+	button.add_theme_stylebox_override("normal", _frame("tile_blue", 34, content))
+	button.add_theme_stylebox_override("hover", _frame("tile_blue", 34, content))
+	button.add_theme_stylebox_override("pressed", _frame("tile_blue", 34, content, Color(0.75, 0.75, 0.75)))
 	button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	return button
 
@@ -195,6 +210,28 @@ func _icon(icon_name: String, size: float) -> TextureRect:
 	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	rect.custom_minimum_size = Vector2(size, size)
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return rect
+
+
+## Значок на плитке, как в UI-ките.
+func _tile_icon(icon_name: String, size: float) -> PanelContainer:
+	var tile := PanelContainer.new()
+	var pad := size * 0.16
+	tile.add_theme_stylebox_override("panel", _frame("tile", 34, Vector4(pad, pad, pad, pad)))
+	tile.custom_minimum_size = Vector2(size, size)
+	tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tile.add_child(_icon(icon_name, size - pad * 2.0))
+	return tile
+
+
+func _picture(ui_name: String, size: Vector2) -> TextureRect:
+	var rect := TextureRect.new()
+	rect.texture = _ui[ui_name]
+	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	rect.custom_minimum_size = size
+	rect.size = size
 	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return rect
 
@@ -253,92 +290,104 @@ func _build_hud() -> Control:
 	var root := _screen()
 
 	var corner := VBoxContainer.new()
-	corner.position = Vector2(44, 34 + _safe_top)
+	corner.position = Vector2(44, 30 + _safe_top)
 	corner.add_theme_constant_override("separation", 2)
 	corner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(corner)
 	_distance = _label("0 м", 96)
 	corner.add_child(_distance)
-	_best = _label("", 40, false, Color(1, 1, 1, 0.85), 8)
+	_best = _label("", 40, false, Style.CANDLE, 8)
 	corner.add_child(_best)
+	corner.add_child(_spacer(10))
 
 	var upgrades := HBoxContainer.new()
-	upgrades.add_theme_constant_override("separation", 22)
+	upgrades.add_theme_constant_override("separation", 18)
 	upgrades.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	corner.add_child(upgrades)
 	for icon_name in ["fire_rate", "damage", "spread"]:
 		var item := HBoxContainer.new()
 		item.add_theme_constant_override("separation", 6)
 		item.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		item.add_child(_icon(icon_name, 66))
-		var level := _label("0", 48)
+		item.add_child(_tile_icon(icon_name, 84))
+		var level := _label("0", 50)
+		level.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		item.add_child(level)
 		upgrades.add_child(item)
 		_upgrade_items.append(item)
 		_upgrade_labels.append(level)
 
-	var pause := _icon_button("pause", 124)
+	var pause := _icon_button("pause", 128)
 	pause.anchor_left = 1.0
 	pause.anchor_right = 1.0
-	pause.offset_left = -44 - 124
+	pause.offset_left = -44 - 128
 	pause.offset_right = -44
 	pause.offset_top = 40 + _safe_top
-	pause.offset_bottom = 40 + _safe_top + 124
+	pause.offset_bottom = 40 + _safe_top + 128
 	pause.pressed.connect(func(): pause_requested.emit())
 	root.add_child(pause)
 
-	_boss_box = VBoxContainer.new()
+	# Полоса жизни Крысиного короля: железная рамка, красная заливка, портрет слева.
+	_boss_box = Control.new()
 	_boss_box.anchor_left = 0.5
 	_boss_box.anchor_right = 0.5
-	_boss_box.offset_left = -320
-	_boss_box.offset_right = 320
+	_boss_box.offset_left = -390
+	_boss_box.offset_right = 390
 	_boss_box.offset_top = 330 + _safe_top
-	_boss_box.add_theme_constant_override("separation", 6)
+	_boss_box.offset_bottom = 330 + _safe_top + 190
 	_boss_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var boss_title := _label("БОСС", 50, true, Color(1.0, 0.45, 0.55))
+	var boss_title := _label("КРЫСИНЫЙ КОРОЛЬ", 48, true, Style.BAD)
+	boss_title.position = Vector2(150, 0)
+	boss_title.size = Vector2(630, 60)
 	boss_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_boss_box.add_child(boss_title)
-	_boss_bar = ProgressBar.new()
-	_boss_bar.custom_minimum_size = Vector2(640, 36)
-	_boss_bar.show_percentage = false
-	_boss_bar.max_value = 1.0
-	_boss_bar.step = 0.0
-	var bar_bg := _style(Color(0.08, 0.05, 0.12, 0.8), 18)
-	bar_bg.set_content_margin_all(0)
-	bar_bg.border_color = Style.OUTLINE
-	bar_bg.set_border_width_all(4)
-	var bar_fill := _style(Color(0.95, 0.25, 0.42), 18)
-	bar_fill.set_content_margin_all(0)
-	_boss_bar.add_theme_stylebox_override("background", bar_bg)
-	_boss_bar.add_theme_stylebox_override("fill", bar_fill)
-	_boss_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_boss_box.add_child(_boss_bar)
+	var fill_back := ColorRect.new()
+	fill_back.color = Color("0e0c12")
+	fill_back.position = Vector2(104, 88)
+	fill_back.size = Vector2(652, 52)
+	fill_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_boss_box.add_child(fill_back)
+	_boss_fill = ColorRect.new()
+	_boss_fill.color = Color("d23a26")
+	_boss_fill.position = Vector2(110, 94)
+	_boss_fill.size = Vector2(640, 40)
+	_boss_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_boss_box.add_child(_boss_fill)
+	var shine := ColorRect.new()
+	_boss_shine = shine
+	shine.color = Color(1.0, 0.6, 0.45, 0.35)
+	shine.position = Vector2(110, 97)
+	shine.size = Vector2(640, 7)
+	shine.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_boss_box.add_child(shine)
+	var frame := _picture("bar_frame", Vector2(720, 115))
+	frame.position = Vector2(70, 56)
+	_boss_box.add_child(frame)
+	var portrait := _picture("rat_king", Vector2(170, 170))
+	portrait.position = Vector2(0, 28)
+	_boss_box.add_child(portrait)
 	_boss_box.visible = false
 	root.add_child(_boss_box)
 
 	var banner_column := _center_column(0.3, 0)
-	_banner = _label("", 112)
+	_banner = _label("", 108)
 	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_column.add_child(_banner)
-	_banner_sub = _label("", 52, false, Color.WHITE, 10)
+	_banner_sub = _label("", 52, false, Style.TEXT, 10)
 	_banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_column.add_child(_banner_sub)
 	banner_column.modulate.a = 0.0
 	root.add_child(banner_column)
 
 	_hint = PanelContainer.new()
-	var hint_style := _style(Color(0.07, 0.05, 0.16, 0.8), 34)
-	hint_style.content_margin_left = 40
-	hint_style.content_margin_right = 40
-	_hint.add_theme_stylebox_override("panel", hint_style)
+	_hint.add_theme_stylebox_override("panel", _frame("panel", 64, Vector4(56, 40, 56, 46)))
 	_hint.anchor_left = 0.5
 	_hint.anchor_right = 0.5
 	_hint.anchor_top = 0.47
 	_hint.anchor_bottom = 0.47
-	_hint.offset_left = -470
-	_hint.offset_right = 470
+	_hint.offset_left = -480
+	_hint.offset_right = 480
 	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hint_label = _label("", 46, false, Color.WHITE, 0)
+	_hint_label = _label("", 44, false, Style.TEXT, 0)
 	_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hint.add_child(_hint_label)
@@ -366,12 +415,16 @@ func set_upgrades(levels: Array) -> void:
 
 func set_boss(visible_now: bool, ratio := 1.0) -> void:
 	_boss_box.visible = visible_now
-	_boss_bar.value = ratio
+	_boss_ratio = clampf(ratio, 0.0, 1.0)
+	_boss_fill.size.x = 640.0 * _boss_ratio
+	_boss_shine.size.x = 640.0 * _boss_ratio
 
 
-func banner(title: String, subtitle := "", color := Color.WHITE, hold := 1.4) -> void:
+func banner(title: String, subtitle := "", color := Style.TEXT, hold := 1.4) -> void:
 	_banner.text = title
 	_banner.label_settings.font_color = color
+	# Длинный заголовок уменьшается, чтобы влезть в ширину экрана.
+	_banner.label_settings.font_size = clampi(int(980.0 / (maxf(title.length(), 1.0) * 0.68)), 56, 108)
 	_banner_sub.text = subtitle
 	var column: Control = _banner.get_parent()
 	if _banner_tween:
@@ -414,8 +467,8 @@ func _build_menu() -> Control:
 
 	var shade := TextureRect.new()
 	var gradient := Gradient.new()
-	gradient.set_color(0, Color(0.06, 0.04, 0.16, 0.8))
-	gradient.set_color(1, Color(0.06, 0.04, 0.16, 0.0))
+	gradient.set_color(0, Color(0.03, 0.03, 0.05, 0.82))
+	gradient.set_color(1, Color(0.03, 0.03, 0.05, 0.0))
 	var texture := GradientTexture2D.new()
 	texture.gradient = gradient
 	texture.fill_from = Vector2(0, 0)
@@ -432,25 +485,37 @@ func _build_menu() -> Control:
 	catcher.gui_input.connect(_on_menu_input)
 	root.add_child(catcher)
 
-	var column := _center_column(0.08, 4)
-	column.offset_top = _safe_top
-	column.add_child(_spacer(40))
-	var title := _label("SQUAD", 190, true, BLUE, 30)
+	# Знамя с названием: пергамент, ленты и огонь в арке.
+	var banner := _picture("banner", Vector2(960, 451))
+	banner.anchor_left = 0.5
+	banner.anchor_right = 0.5
+	banner.offset_left = -480
+	banner.offset_right = 480
+	banner.offset_top = 70 + _safe_top
+	banner.offset_bottom = 70 + _safe_top + 451
+	root.add_child(banner)
+	var title_box := VBoxContainer.new()
+	title_box.anchor_left = 0.5
+	title_box.anchor_right = 0.5
+	title_box.offset_left = -400
+	title_box.offset_right = 400
+	title_box.offset_top = 70 + _safe_top + 152
+	title_box.offset_bottom = 70 + _safe_top + 334
+	title_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	title_box.add_theme_constant_override("separation", -30)
+	title_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var title_top := _label("ПОСЛЕДНИЙ", 58, true, INK, 0)
+	title_top.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title_box.add_child(title_top)
+	var title := _label("ОГОНЬ", 110, true, Color("8f2a17"), 0)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	column.add_child(title)
-	var subtitle := _label("vs SLIME", 120, true, PURPLE, 24)
-	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	column.add_child(subtitle)
-	column.add_child(_spacer(24))
-	var tagline := _label("Без рекламы. Честно.", 50, false, Color.WHITE, 16)
-	tagline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	column.add_child(tagline)
-	root.add_child(column)
+	title_box.add_child(title)
+	root.add_child(title_box)
 
 	root.add_child(_coin_box())
 
-	var tap_column := _center_column(0.41)
-	_tap_label = _label("Коснись, чтобы начать", 66)
+	var tap_column := _center_column(0.4)
+	_tap_label = _label("Коснись, чтобы начать", 64)
 	_tap_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tap_column.add_child(_tap_label)
 	root.add_child(tap_column)
@@ -469,10 +534,10 @@ func _build_menu() -> Control:
 		row.add_child(button)
 		_mode_buttons.append(button)
 	modes.add_child(row)
-	_mode_hint = _label("", 40, false, Color(1, 1, 1, 0.9), 10)
+	_mode_hint = _label("", 40, false, Style.TEXT, 10)
 	_mode_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	modes.add_child(_mode_hint)
-	_menu_best = _label("", 56, true, Style.GOLD, 12)
+	_menu_best = _label("", 56, true, Style.CANDLE, 12)
 	_menu_best.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	modes.add_child(_menu_best)
 	root.add_child(modes)
@@ -487,9 +552,9 @@ func _build_menu() -> Control:
 	bottom.alignment = BoxContainer.ALIGNMENT_END
 	bottom.add_theme_constant_override("separation", 40)
 	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var shop_button := _button("МАГАЗИН", true)
+	var shop_button := _button("ЛАВКА", true)
 	shop_button.icon = _icons["coin"]
-	shop_button.add_theme_constant_override("icon_max_width", 70)
+	shop_button.add_theme_constant_override("icon_max_width", 80)
 	shop_button.add_theme_constant_override("h_separation", 20)
 	shop_button.pressed.connect(open_shop)
 	bottom.add_child(_centered(shop_button))
@@ -513,9 +578,9 @@ func _coin_box() -> Control:
 	box.alignment = BoxContainer.ALIGNMENT_END
 	box.add_theme_constant_override("separation", 12)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_menu_coins = _label("0", 64, true, Style.GOLD, 12)
+	_menu_coins = _label("0", 64, true, Style.CANDLE, 12)
 	box.add_child(_menu_coins)
-	box.add_child(_icon("coin", 84))
+	box.add_child(_icon("coin", 88))
 	return box
 
 
@@ -542,14 +607,7 @@ func _build_shop() -> Control:
 	root.add_child(center)
 
 	_shop_panel = PanelContainer.new()
-	var panel_style := _style(PANEL, 48)
-	panel_style.content_margin_left = 50
-	panel_style.content_margin_right = 50
-	panel_style.content_margin_top = 44
-	panel_style.content_margin_bottom = 50
-	panel_style.border_color = Color(1, 1, 1, 0.12)
-	panel_style.set_border_width_all(4)
-	_shop_panel.add_theme_stylebox_override("panel", panel_style)
+	_shop_panel.add_theme_stylebox_override("panel", _panel_style(54))
 	center.add_child(_shop_panel)
 
 	var column := VBoxContainer.new()
@@ -557,33 +615,33 @@ func _build_shop() -> Control:
 	column.custom_minimum_size = Vector2(900, 0)
 	_shop_panel.add_child(column)
 
-	var title := _label("МАГАЗИН", 92)
+	var title := _label("ЛАВКА", 92, true, Style.CANDLE)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(title)
 	var coins := HBoxContainer.new()
 	coins.alignment = BoxContainer.ALIGNMENT_CENTER
 	coins.add_theme_constant_override("separation", 12)
-	_shop_coins = _label("0", 64, true, Style.GOLD, 12)
+	_shop_coins = _label("0", 64, true, Style.CANDLE, 12)
 	coins.add_child(_shop_coins)
-	coins.add_child(_icon("coin", 76))
+	coins.add_child(_icon("coin", 80))
 	column.add_child(coins)
 	column.add_child(_spacer(6))
 
 	for item in Meta.ITEMS:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 22)
-		row.add_child(_icon(item.icon, 104))
+		row.add_child(_tile_icon(item.icon, 112))
 		var texts := VBoxContainer.new()
 		texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		texts.custom_minimum_size = Vector2(480, 0)
 		texts.add_theme_constant_override("separation", 2)
 		var name_label := _label(item.name, 46)
 		texts.add_child(name_label)
-		var level_label := _label("", 34, false, Color(1, 1, 1, 0.85), 0)
+		var level_label := _label("", 34, false, Style.MUTED, 0)
 		level_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		level_label.custom_minimum_size = Vector2(480, 0)
 		texts.add_child(level_label)
-		var effect_label := _label("", 34, false, Color(0.7, 1.0, 0.75), 0)
+		var effect_label := _label("", 34, false, Style.GOOD, 0)
 		effect_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		effect_label.custom_minimum_size = Vector2(480, 0)
 		texts.add_child(effect_label)
@@ -601,7 +659,7 @@ func _build_shop() -> Control:
 		column.add_child(row)
 		_shop_rows[item_id] = {"level": level_label, "effect": effect_label, "buy": buy}
 
-	var note := _label("Улучшения остаются навсегда. Монеты дают за каждый забег: за метры и за боссов.", 34, false, Color(1, 1, 1, 0.75), 0)
+	var note := _label("Улучшения остаются навсегда. Свечи дают за каждый забег: за метры и за королей.", 34, false, Style.MUTED, 0)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	note.custom_minimum_size = Vector2(880, 0)
@@ -659,7 +717,7 @@ func _build_pause() -> Control:
 	var column := _center_column(0.4, 30)
 	column.offset_top = -420
 	column.offset_bottom = 420
-	var title := _label("ПАУЗА", 120)
+	var title := _label("ПАУЗА", 120, true, Style.CANDLE)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(title)
 	column.add_child(_spacer(30))
@@ -680,7 +738,7 @@ func _build_pause() -> Control:
 
 func _dim() -> ColorRect:
 	var dim := ColorRect.new()
-	dim.color = Color(0.03, 0.02, 0.08, 0.6)
+	dim.color = Color(0.02, 0.02, 0.04, 0.66)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	return dim
@@ -705,14 +763,7 @@ func _build_over() -> Control:
 	root.add_child(center)
 
 	_over_panel = PanelContainer.new()
-	var panel_style := _style(PANEL, 48)
-	panel_style.content_margin_left = 60
-	panel_style.content_margin_right = 60
-	panel_style.content_margin_top = 50
-	panel_style.content_margin_bottom = 56
-	panel_style.border_color = Color(1, 1, 1, 0.12)
-	panel_style.set_border_width_all(4)
-	_over_panel.add_theme_stylebox_override("panel", panel_style)
+	_over_panel.add_theme_stylebox_override("panel", _panel_style(62))
 	center.add_child(_over_panel)
 
 	var column := VBoxContainer.new()
@@ -720,21 +771,21 @@ func _build_over() -> Control:
 	column.custom_minimum_size = Vector2(820, 0)
 	_over_panel.add_child(column)
 
-	_over_title = _label("ОТРЯД РАЗБИТ", 76)
+	_over_title = _label("ОГОНЬ ПОГАС", 76)
 	_over_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(_over_title)
-	_over_distance = _label("0 м", 150, true, Color.WHITE, 26)
+	_over_distance = _label("0 м", 150, true, Style.TEXT, 26)
 	_over_distance.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(_over_distance)
-	_over_best = _label("", 44, false, Color(1, 1, 1, 0.8), 0)
+	_over_best = _label("", 44, false, Style.MUTED, 0)
 	_over_best.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(_over_best)
 	var coins := HBoxContainer.new()
 	coins.alignment = BoxContainer.ALIGNMENT_CENTER
 	coins.add_theme_constant_override("separation", 12)
-	_over_coins = _label("", 60, true, Style.GOLD, 12)
+	_over_coins = _label("", 60, true, Style.CANDLE, 12)
 	coins.add_child(_over_coins)
-	coins.add_child(_icon("coin", 72))
+	coins.add_child(_icon("coin", 76))
 	column.add_child(coins)
 	column.add_child(_spacer(18))
 
@@ -742,12 +793,12 @@ func _build_over() -> Control:
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 40)
 	grid.add_theme_constant_override("v_separation", 18)
-	for icon_name in ["slime", "crown", "squad", "fire_rate"]:
+	for icon_name in ["rat", "crown", "squad", "fire_rate"]:
 		var cell := HBoxContainer.new()
 		cell.add_theme_constant_override("separation", 14)
 		cell.custom_minimum_size = Vector2(370, 0)
-		cell.add_child(_icon(icon_name, 72))
-		var value := _label("", 44, false, Color.WHITE, 0)
+		cell.add_child(_icon(icon_name, 76))
+		var value := _label("", 44, false, Style.TEXT, 0)
 		value.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		cell.add_child(value)
 		grid.add_child(cell)
@@ -777,9 +828,7 @@ func show_menu(info: Dictionary) -> void:
 	_menu_best.text = ("Рекорд: %d м" % best) if best > 0 else ""
 	_mode_hint.text = MODE_HINTS[current]
 	for i in _mode_buttons.size():
-		var base := PRIMARY if i == current else SECONDARY
-		_mode_buttons[i].add_theme_stylebox_override("normal", _style(base))
-		_mode_buttons[i].add_theme_stylebox_override("hover", _style(base.lightened(0.12)))
+		_button_styles(_mode_buttons[i], "button_primary" if i == current else "button_secondary")
 	refresh_shop(info)
 	_shop.visible = false
 	hud.visible = false
@@ -816,14 +865,14 @@ func show_game_over(data: Dictionary) -> void:
 	hide_hint()
 	set_boss(false)
 	var record: bool = data.record
-	_over_title.text = "НОВЫЙ РЕКОРД!" if record else "ОТРЯД РАЗБИТ"
-	_over_title.label_settings.font_color = Style.GOLD if record else Color(1.0, 0.55, 0.6)
+	_over_title.text = "НОВЫЙ РЕКОРД!" if record else "ОГОНЬ ПОГАС"
+	_over_title.label_settings.font_color = Style.GOLD if record else Style.BAD
 	_over_distance.text = "%d м" % data.distance
 	_over_best.text = "" if record else "Рекорд: %d м" % data.best
 	_over_coins.text = "+%d" % data.coins
-	_over_stats[0].text = "Врагов: %d" % data.kills
-	_over_stats[1].text = "Боссов: %d" % data.bosses
-	_over_stats[2].text = "Отряд до %d" % data.max_squad
+	_over_stats[0].text = "Крыс: %d" % data.kills
+	_over_stats[1].text = "Королей: %d" % data.bosses
+	_over_stats[2].text = "Толпа до %d" % data.max_squad
 	_over_stats[3].text = "Улучшений: %d" % data.upgrades
 	over_menu.visible = true
 	over_menu.modulate.a = 0.0

@@ -1,7 +1,7 @@
 class_name Effects
 extends Node3D
-## Эффекты: брызги и щепки (свои частицы на MultiMesh), лужицы от слизней,
-## всплывающие надписи и тряска камеры.
+## Эффекты: пыль, щепки и искры (свои частицы на MultiMesh), подпалины на
+## камнях там, где сгорела крыса, всплывающие надписи и тряска камеры.
 ##
 ## Частицы считаются в скрипте, а не на видеокарте: так их поведение
 ## одинаково на любом устройстве и в режиме без экрана, где работает бот.
@@ -54,7 +54,7 @@ func setup(camera_ref: Camera3D) -> void:
 	mesh.height = 1.0
 	mesh.radial_segments = 6
 	mesh.rings = 3
-	mesh.material = Style.instance_color_material(0.4)
+	mesh.material = _particle_material()
 	_multimesh = MultiMesh.new()
 	_multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	_multimesh.use_colors = true
@@ -77,7 +77,7 @@ func setup(camera_ref: Camera3D) -> void:
 	puddle_mesh.height = 0.02
 	puddle_mesh.radial_segments = 14
 	puddle_mesh.rings = 1
-	puddle_mesh.material = Style.instance_color_material(0.15)
+	puddle_mesh.material = Style.instance_color_material(1.0)
 	_puddles = MultiMesh.new()
 	_puddles.transform_format = MultiMesh.TRANSFORM_3D
 	_puddles.use_colors = true
@@ -97,6 +97,22 @@ func setup(camera_ref: Camera3D) -> void:
 		_texts.append(label)
 
 
+## Частица светится, если у её цвета альфа больше нуля (искры), иначе это пыль.
+func _particle_material() -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = Shader.new()
+	mat.shader.code = """
+shader_type spatial;
+render_mode cull_back, shadows_disabled;
+void fragment() {
+	ALBEDO = COLOR.rgb;
+	ROUGHNESS = 0.9;
+	EMISSION = COLOR.rgb * COLOR.a * 3.0;
+}
+"""
+	return mat
+
+
 func reset() -> void:
 	_n = 0
 	_puddle_n = 0
@@ -110,8 +126,10 @@ func reset() -> void:
 
 # ---------- частицы ----------
 
-## Разлёт частиц из точки. up — насколько сильно вверх.
+## Разлёт частиц из точки. up — насколько сильно вверх. Светлые тёплые цвета
+## (огонь, золото) светятся сами, остальное — пыль.
 func burst(pos: Vector3, color: Color, count: int, speed := 4.0, size := 0.14, up := 4.0, life := 0.7) -> void:
+	var glow := 1.0 if color.r > 0.85 and color.g > 0.45 and color.b < 0.75 else 0.0
 	for i in count:
 		if _n >= CAPACITY:
 			return
@@ -122,17 +140,21 @@ func burst(pos: Vector3, color: Color, count: int, speed := 4.0, size := 0.14, u
 		_max_life[_n] = life * _rng.randf_range(0.7, 1.2)
 		_life[_n] = _max_life[_n]
 		_size[_n] = size * _rng.randf_range(0.6, 1.3)
-		_color[_n] = color.lightened(_rng.randf_range(-0.1, 0.2))
+		var c := color.lightened(_rng.randf_range(-0.1, 0.2))
+		c.a = glow
+		_color[_n] = c
 		_n += 1
 
 
+## Крыса сгорела: клочья шерсти и пепел, искры и подпалина на камнях.
 func splat(pos: Vector3, color: Color, radius: float) -> void:
-	burst(pos + Vector3(0.0, radius * 0.5, 0.0), color, int(8 + radius * 14), 3.5 + radius * 2.5, 0.1 + radius * 0.12, 4.5, 0.65)
+	burst(pos + Vector3(0.0, radius * 0.4, 0.0), color.lightened(0.15), int(6 + radius * 10), 3.0 + radius * 2.0, 0.09 + radius * 0.1, 3.5, 0.6)
+	burst(pos + Vector3(0.0, radius * 0.4, 0.0), Style.FLAME, int(4 + radius * 6), 2.5 + radius * 2.0, 0.05 + radius * 0.04, 5.0, 0.5)
 	if _puddle_n < PUDDLES:
 		_puddle_pos[_puddle_n] = Vector3(pos.x, 0.012, pos.z)
-		_puddle_radius[_puddle_n] = radius * 1.1
+		_puddle_radius[_puddle_n] = radius * 0.9
 		_puddle_life[_puddle_n] = 1.4
-		_puddle_color[_puddle_n] = color.darkened(0.25)
+		_puddle_color[_puddle_n] = Color(0.04, 0.035, 0.04)
 		_puddle_n += 1
 
 
@@ -179,7 +201,7 @@ func process(delta: float, world_speed: float) -> void:
 		_buffer[b + 12] = c.r
 		_buffer[b + 13] = c.g
 		_buffer[b + 14] = c.b
-		_buffer[b + 15] = 1.0
+		_buffer[b + 15] = c.a
 		i += 1
 	_multimesh.buffer = _buffer
 	_multimesh.visible_instance_count = _n

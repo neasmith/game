@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://crp4gqmap7baq"
-path="res://.godot/imported/door.svg-9de3eb5c817baae271d8e8d5e9d95c7d.ctex"
+uid="uid://b7u7mqwi0f4o1"
+path="res://.godot/imported/rat.svg-3dea7d4d404ab4cbc49ac58e381a4265.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/icons/door.svg"
-dest_files=["res://.godot/imported/door.svg-9de3eb5c817baae271d8e8d5e9d95c7d.ctex"]
+source_file="res://assets/icons/rat.svg"
+dest_files=["res://.godot/imported/rat.svg-3dea7d4d404ab4cbc49ac58e381a4265.ctex"]
 
 [params]
 

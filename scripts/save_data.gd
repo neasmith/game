@@ -4,6 +4,8 @@ extends RefCounted
 ## Хранятся на устройстве в user://save.cfg.
 
 const PATH := "user://save.cfg"
+## Раньше игра называлась так; на компьютере папка сохранений зависит от имени.
+const LEGACY_NAME := "Squad vs Slime"
 ## Версия баланса. Когда баланс меняется так, что старые рекорды ничего не значат,
 ## число растёт, и рекорды обнуляются. Настройки, монеты и покупки остаются.
 const BALANCE_VERSION := 3
@@ -28,7 +30,11 @@ var mode := "lanes"
 static func load_or_new() -> SaveData:
 	var data := SaveData.new()
 	var file := ConfigFile.new()
-	if file.load(PATH) != OK:
+	# После переименования игры на компьютере забираем старое сохранение.
+	var path := PATH
+	if not FileAccess.file_exists(PATH):
+		path = OS.get_user_data_dir().get_base_dir().path_join(LEGACY_NAME).path_join("save.cfg")
+	if file.load(path) != OK:
 		return data
 	if int(file.get_value("best", "balance", 1)) == BALANCE_VERSION:
 		for m in MODES:

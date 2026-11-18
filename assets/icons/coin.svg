@@ -1,6 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-  <circle cx="64" cy="64" r="56" fill="#ffc933" stroke="#1a1230" stroke-width="7"/>
-  <circle cx="64" cy="64" r="41" fill="#ffb21a" stroke="#c97a00" stroke-width="5"/>
-  <path d="M64 36 L71.6 55.6 L92.5 56.8 L76.3 70 L81.6 90.4 L64 79 L46.4 90.4 L51.7 70 L35.5 56.8 L56.4 55.6 Z" fill="#fff1b8" stroke="#c97a00" stroke-width="4" stroke-linejoin="round"/>
-  <path d="M30 46 Q38 26 58 20" fill="none" stroke="#ffffff" stroke-opacity="0.6" stroke-width="6" stroke-linecap="round"/>
+<polygon points="119.4,87.0 87.0,119.4 41.0,119.4 8.6,87.0 8.6,41.0 41.0,8.6 87.0,8.6 119.4,41.0" fill="#120f14"/>
+<polygon points="113.0,84.3 84.3,113.0 43.7,113.0 15.0,84.3 15.0,43.7 43.7,15.0 84.3,15.0 113.0,43.7" fill="#f5a623"/>
+<polygon points="102.8,80.1 80.1,102.8 47.9,102.8 25.2,80.1 25.2,47.9 47.9,25.2 80.1,25.2 102.8,47.9" fill="#7a3e12" stroke="#ffcf5a" stroke-width="4"/>
+<path d="M46,58 L82,58 L82,100 L46,100 Z" fill="#f6e3b4" stroke="#120f14" stroke-width="5" stroke-linejoin="round"/>
+<path d="M46,58 L82,58 L82,70 C78,76 76,66 72,72 C70,80 66,70 62,74 C58,78 54,66 50,72 C48,74 46,70 46,68 Z" fill="#fff6d8"/>
+<path d="M64,58 L64,50" stroke="#120f14" stroke-width="4" stroke-linecap="round"/>
+<path d="M64,22 C72,32 76,40 72,48 C70,52 58,52 56,48 C52,40 58,32 64,22 Z" fill="#ff8a1f" stroke="#120f14" stroke-width="4" stroke-linejoin="round"/>
+<path d="M64,34 C68,40 69,45 67,48 C65,50 63,50 61,48 C59,45 60,40 64,34 Z" fill="#ffd34d"/>
 </svg>

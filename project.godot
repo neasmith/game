@@ -10,12 +10,12 @@ config_version=5
 
 [application]
 
-config/name="Squad vs Slime"
+config/name="Последний огонь"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.7", "Mobile")
-boot_splash/bg_color=Color(0.3, 0.53, 0.95, 1)
+boot_splash/bg_color=Color(0.07, 0.06, 0.08, 1)
 boot_splash/show_image=false
-config/icon="res://icon.svg"
+config/icon="res://icon.png"
 
 [display]
 

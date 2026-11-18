@@ -17,7 +17,7 @@ enum Mode { LANES, ROAD }
 enum Flavor { MIXED, SWARM, HEAVY, LINES, CHARGE, JUMP, BROOD, PINCER, WALL }
 
 const MODE_IDS := ["lanes", "road"]
-const FLAVOR_NAMES := ["", "Рой", "Тяжёлая", "Шеренги", "Тараны", "Прыгуны", "Матки", "Клещи", "Стена"]
+const FLAVOR_NAMES := ["", "Рой", "Толстяки", "Шеренги", "Тараны", "Прыгуны", "Культисты", "Клещи", "Стена"]
 ## Первые волны идут в этом порядке, чтобы игрок знакомился с врагами по одному.
 const WAVE_PLAN := [
 	Flavor.MIXED, Flavor.SWARM, Flavor.LINES, Flavor.CHARGE, Flavor.HEAVY,
@@ -104,6 +104,7 @@ func _ready() -> void:
 	scenery = Scenery.new()
 	add_child(scenery)
 	scenery.setup()
+	scenery.on_lamp_lit = _on_lamp_lit
 	lanes = Lanes.new()
 	add_child(lanes)
 	lanes.setup(self, balance)
@@ -225,6 +226,7 @@ func enter_menu() -> void:
 	squad.reset(_start_count())
 	squad.running = false
 	squad.set_label_visible(false)
+	scenery.show_menu()
 	ui.show_menu(_menu_info())
 	sound.set_muffled(true)
 
@@ -266,6 +268,7 @@ func start_run(seed_value := -1) -> void:
 	_record_before = save.best[mode_id()]
 	_record_passed = false
 	_record_marker.visible = false
+	scenery.start_run(_record_before)
 	state = State.PLAYING
 	ui.show_hud(_record_before)
 	ui.banner("Волна 1", FLAVOR_NAMES[flavor], Color.WHITE, 1.0)
@@ -273,7 +276,7 @@ func start_run(seed_value := -1) -> void:
 	_tutorial = not save.tutorial[mode_id()] and not bot_mode
 	_tutorial_stage = 0
 	if _tutorial:
-		_show_hint("Веди пальцем влево и вправо — отряд пойдёт следом")
+		_show_hint("Веди пальцем влево и вправо — толпа пойдёт следом")
 
 
 func pause() -> void:
@@ -413,10 +416,14 @@ func _director(dt: float) -> void:
 			var active := balance.wave_length - balance.calm_length
 			_group_timer -= dt
 			if _group_timer <= 0.0:
-				# К концу волны враги идут чаще.
-				var intensity := 1.0 + 0.5 * phase_time / active
-				_group_timer = balance.group_interval_at(level) / intensity
-				_spawn_group()
+				if _door_gap_blocked():
+					# Группа пришла бы сразу за дверями — чуть подождём.
+					_group_timer = 0.25
+				else:
+					# К концу волны враги идут чаще.
+					var intensity := 1.0 + 0.5 * phase_time / active
+					_group_timer = balance.group_interval_at(level) / intensity
+					_spawn_group()
 			if phase_time >= active:
 				if (level + 1) % balance.boss_every == 0:
 					_start_boss()
@@ -438,6 +445,25 @@ func _director(dt: float) -> void:
 		_side_events(dt)
 	else:
 		_door_events(dt)
+
+
+## В «одной полосе» крысы не идут сразу за рядом дверей: после дверей толпе
+## нужно мгновение, чтобы собраться. Считаем, когда дошла бы группа, выпущенная
+## сейчас (в свете она медленнее), и сравниваем с ближайшими рядами.
+func _door_gap_blocked() -> bool:
+	if mode != Mode.ROAD:
+		return false
+	var world := balance.world_speed_at(level)
+	var v := balance.enemy_speed_at(level)
+	var lit := squad.light_radius()
+	var arrive := (-Geo.SPAWN_Z - lit) / v + lit / (v * Enemies.FEAR[Enemies.Kind.NORMAL])
+	for row in doors.rows:
+		if row.crossed:
+			continue
+		var door_arrive: float = -row.node.position.z / world
+		if arrive > door_arrive - 0.6 and arrive < door_arrive + 1.8:
+			return true
+	return false
 
 
 func _set_phase(value: Phase) -> void:
@@ -470,7 +496,7 @@ func _start_boss() -> void:
 	_set_phase(Phase.BOSS)
 	_group_timer = 3.0
 	enemies.spawn(Enemies.Kind.BOSS, 0.0, Geo.SPAWN_Z - 4.0, level, 1.0, squad.dps() * balance.boss_dps_seconds)
-	ui.banner("БОСС!", "Не дай ему дойти", Color(1.0, 0.4, 0.5), 1.6)
+	ui.banner("КРЫСИНЫЙ КОРОЛЬ!", "Не дай ему дойти", Style.BAD, 1.6)
 	ui.set_boss(true, 1.0)
 	sound.play("boss_warn")
 	effects.shake(0.25)
@@ -683,7 +709,7 @@ func on_doors_crossed(row: Doors.Row) -> void:
 					upgraded = true
 					effects.text("%s +1" % Lanes.REWARD_NAMES[reward], pos + Vector3(0.0, 0.4, 0.0), color, 100, 1.2)
 				else:
-					effects.text("мало бойцов", pos, Color(color, 0.8), 70, 1.0)
+					effects.text("мало людей", pos, Color(color, 0.8), 70, 1.0)
 	squad.set_count(total + change)
 	max_squad = maxi(max_squad, squad.count)
 	if change > 0:
@@ -697,7 +723,7 @@ func on_doors_crossed(row: Doors.Row) -> void:
 	if upgraded:
 		sound.play("token")
 	if _tutorial and parts_used > 1:
-		_tutorial_once("split", "Отряд разделился: каждая часть получает то, через какую дверь прошла")
+		_tutorial_once("split", "Толпа разделилась: каждая часть получает то, через какую дверь прошла")
 
 
 # ---------- события от систем ----------
@@ -705,7 +731,7 @@ func on_doors_crossed(row: Doors.Row) -> void:
 func on_enemy_killed(kind: int, pos: Vector3, radius: float, color: Color) -> void:
 	kills += 1
 	effects.splat(pos, color, radius)
-	sound.play("squish", rng.randf_range(0.9, 1.2) / (1.0 + radius * 0.4))
+	sound.play("squeak", rng.randf_range(0.9, 1.25) / (1.0 + radius * 0.5))
 	if kind == Enemies.Kind.BOSS:
 		_boss_defeated(pos)
 	elif kind == Enemies.Kind.TANK or kind == Enemies.Kind.SPAWNER:
@@ -729,13 +755,13 @@ func on_breach(kind: int, hp_left: float, pos: Vector3, radius: float, color: Co
 		sound.play("loss", rng.randf_range(0.9, 1.1))
 	_vibrate(25)
 	if _tutorial and _tutorial_stage < 9:
-		_tutorial_once("breach", "Не пропускай врагов: каждый, кто дошёл, забирает бойцов")
+		_tutorial_once("breach", "Не пропускай крыс: каждая, что дошла, уносит людей")
 
 
 ## Брызги там, где пропали бойцы.
 func _loss_effects() -> void:
 	for p in squad.removed_positions:
-		effects.burst(p, Style.SQUAD, 4, 2.5, 0.08, 3.5, 0.5)
+		effects.burst(p, Style.ASH, 4, 2.0, 0.08, 3.0, 0.5)
 
 
 func on_gate_pumped(fraction: float) -> void:
@@ -793,7 +819,7 @@ func _boss_defeated(pos: Vector3) -> void:
 		options.append(Lanes.Reward.DAMAGE)
 	if squad.fire_rate_level < balance.fire_rate_max_level:
 		options.append(Lanes.Reward.FIRE_RATE)
-	var subtitle := "+%d бойцов" % reinforcements
+	var subtitle := "+%d человек" % reinforcements
 	if not options.is_empty():
 		var reward: int = options[rng.randi_range(0, options.size() - 1)]
 		_apply_upgrade(reward)
@@ -802,7 +828,7 @@ func _boss_defeated(pos: Vector3) -> void:
 	if mode == Mode.ROAD:
 		doors.reward_next = true
 		subtitle += " · впереди ×2"
-	ui.banner("БОСС ПОВЕРЖЕН!", subtitle, Style.GOLD, 1.8)
+	ui.banner("КОРОЛЬ ПОВЕРЖЕН!", subtitle, Style.GOLD, 1.8)
 	ui.flash(Style.GOLD, 0.45)
 	effects.burst(pos + Vector3(0.0, 1.0, 0.0), Style.GOLD, 60, 7.0, 0.16, 8.0, 1.1)
 	effects.shake(0.7)
@@ -814,30 +840,49 @@ func _boss_defeated(pos: Vector3) -> void:
 		_slowmo_until = Time.get_ticks_msec() + 650
 
 
+## Отряд прошёл мимо тёмного фонаря за рекордом — фонарь загорается.
+func _on_lamp_lit(pos: Vector3) -> void:
+	if state != State.PLAYING:
+		return
+	effects.burst(pos, Style.FLAME, 16, 2.5, 0.07, 3.0, 0.7)
+	sound.play("ignite", rng.randf_range(0.9, 1.1))
+
+
 # ---------- черта рекорда ----------
 
+## Место прошлого лучшего забега: жаровни по краям дороги, полоса тлеющих углей
+## поперёк и упавший фонарь — здесь толпа погасла в прошлый раз.
 func _build_record_marker() -> void:
 	_record_marker = Node3D.new()
-	var line := MeshInstance3D.new()
-	var line_mesh := BoxMesh.new()
-	line_mesh.size = Vector3(Geo.ROAD_HALF * 2.0, 0.03, 0.45)
-	line_mesh.material = Style.glow_material(Style.GOLD, 1.4)
-	line.mesh = line_mesh
-	line.position.y = 0.02
-	_record_marker.add_child(line)
-	for side in [-1.0, 1.0]:
-		var post := MeshInstance3D.new()
-		var post_mesh := CylinderMesh.new()
-		post_mesh.top_radius = 0.07
-		post_mesh.bottom_radius = 0.08
-		post_mesh.height = 2.2
-		post_mesh.material = Style.material(Style.GOLD, 0.3)
-		post.mesh = post_mesh
-		post.position = Vector3(side * (Geo.ROAD_HALF + 0.15), 1.1, 0.0)
-		_record_marker.add_child(post)
-	var label := Style.label3d(120, Style.GOLD)
+	var k := MeshKit.new()
+	for side: float in [-1.0, 1.0]:
+		var x := side * (Geo.ROAD_HALF + 0.3)
+		k.add(MeshKit.box(Vector3(0.36, 1.3, 0.36)), MeshKit.at(Vector3(x, 0.65, 0)), Style.STONE)
+		k.add(MeshKit.box(Vector3(0.46, 0.1, 0.46)), MeshKit.at(Vector3(x, 1.33, 0)), Style.STONE_DARK)
+		k.add(MeshKit.cyl(0.3, 0.16, 0.22, 8), MeshKit.at(Vector3(x, 1.48, 0)), Style.IRON)
+		k.add(MeshKit.cyl(0.0, 0.24, 0.6, 7), MeshKit.at(Vector3(x, 1.86, 0)), Style.FLAME, 0, MeshKit.FLAME)
+		k.add(MeshKit.cyl(0.0, 0.13, 0.4, 6), MeshKit.at(Vector3(x, 1.8, 0.06)), Style.FLAME_CORE, 0, MeshKit.FLAME)
+	k.add(MeshKit.box(Vector3(Geo.ROAD_HALF * 2.0, 0.025, 0.16)), MeshKit.at(Vector3(0, 0.012, 0)), Style.FLAME, 0, MeshKit.GLOW)
+	# Упавший фонарь.
+	var lamp := Vector3(0.6, 0.12, 0.5)
+	var tilt := Vector3(0, 0.5, PI / 2.0)
+	k.add(MeshKit.box(Vector3(0.14, 0.17, 0.14)), MeshKit.at(lamp, tilt), Style.CANDLE, 0, MeshKit.GLOW)
+	k.add(MeshKit.cyl(0.0, 0.1, 0.08, 4), MeshKit.at(lamp + Vector3(0.13, 0, -0.07), tilt), Style.IRON)
+	k.add(MeshKit.box(Vector3(0.16, 0.025, 0.16)), MeshKit.at(lamp - Vector3(0.1, 0, -0.05), tilt), Style.IRON)
+	var marker := MeshInstance3D.new()
+	marker.mesh = k.build()
+	marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_record_marker.add_child(marker)
+	var pool := MeshInstance3D.new()
+	var pool_mesh := PlaneMesh.new()
+	pool_mesh.size = Vector2(Geo.ROAD_HALF * 2.0 + 3.0, 4.0)
+	pool_mesh.material = Style.light_pool_material(Style.LIGHT_WARM, 0.45)
+	pool.mesh = pool_mesh
+	pool.position.y = 0.03
+	_record_marker.add_child(pool)
+	var label := Style.label3d(120, Style.CANDLE)
 	label.text = "РЕКОРД"
-	label.position = Vector3(0.0, 1.8, 0.0)
+	label.position = Vector3(0.0, 2.3, 0.0)
 	_record_marker.add_child(label)
 	_record_marker.visible = false
 	add_child(_record_marker)
@@ -887,7 +932,7 @@ func _tutorial_step(dt: float) -> void:
 			if mode == Mode.LANES:
 				var gate := lanes.nearest_gate()
 				if gate != null and gate.node.position.z > -38.0:
-					_show_hint("Слева — панели роста. Стреляй в панель, чтобы число выросло, и зайди в неё")
+					_show_hint("Слева — часовни. Стреляй в витраж, чтобы число выросло, и пройди через него")
 					_tutorial_stage = 2
 			else:
 				var row := doors.next_row()
@@ -897,9 +942,13 @@ func _tutorial_step(dt: float) -> void:
 		2:
 			var crate := lanes.nearest_crate()
 			if crate != null and crate.node.position.z > -38.0 and _tutorial_hint_time > 3.5:
-				_show_hint("Справа — ящики с улучшениями. Разбей ящик и забери то, что выпало")
+				_show_hint("Справа — сундуки с улучшениями. Разбей сундук и забери то, что выпало")
 				_tutorial_stage = 3
 		3:
+			if elapsed > 14.0 and not ui.hint_visible():
+				_show_hint("Крысы боятся огня: в свете толпы они медленнее. Больше людей — шире свет")
+				_tutorial_stage = 4
+		4:
 			if elapsed > 30.0:
 				_tutorial_stage = 9
 

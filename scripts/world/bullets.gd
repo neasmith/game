@@ -1,6 +1,7 @@
 class_name Bullets
 extends Node3D
-## Пули: движение, попадания, отрисовка одним MultiMesh.
+## Искры огня, которыми стреляет толпа: движение, попадания, отрисовка
+## одним MultiMesh.
 ##
 ## Пуля проверяет весь путь, пройденный за кадр, поэтому не проскакивает
 ## сквозь цели даже при низкой частоте кадров.
@@ -32,11 +33,11 @@ func setup(balance_ref: Balance) -> void:
 	_size.resize(CAPACITY)
 	_buffer.resize(CAPACITY * 12)
 	var mesh := SphereMesh.new()
-	mesh.radius = 0.055
-	mesh.height = 0.11
+	mesh.radius = 0.05
+	mesh.height = 0.1
 	mesh.radial_segments = 6
 	mesh.rings = 3
-	mesh.material = Style.glow_material(Style.BULLET, 2.5)
+	mesh.material = Style.glow_material(Style.BULLET, 2.2)
 	_multimesh = MultiMesh.new()
 	_multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	_multimesh.mesh = mesh
@@ -126,7 +127,7 @@ func _render() -> void:
 		_buffer[k + 7] = Y
 		_buffer[k + 8] = 0.0
 		_buffer[k + 9] = 0.0
-		_buffer[k + 10] = s * 4.0
+		_buffer[k + 10] = s * 4.5
 		_buffer[k + 11] = _z[i]
 	_multimesh.buffer = _buffer
 	_multimesh.visible_instance_count = n

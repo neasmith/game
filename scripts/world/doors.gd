@@ -14,15 +14,20 @@ extends Node3D
 ##
 ## Стрельба по двери всегда в пользу игрока: хорошая дверь расширяется (за счёт
 ## плохих), плохая сужается (в пользу хороших). Цена расширения — в огне отряда,
-## как у панелей и ящиков.
+## как у панелей и ящиков. Дверь, которую уже нельзя ни расширить, ни сузить,
+## пропускает выстрелы насквозь — за ней не спрячешься.
+##
+## Выглядят как витражи между каменными столбами со свечами под деревянной балкой.
 
 enum Kind { ADD, MUL, SUB, DIV, FIRE_RATE, DAMAGE, SPREAD }
 
 const HEIGHT := 2.2
 const DEPTH := 0.3
 const NAMES := ["", "", "", "", "СКОРОСТЬ", "УРОН", "РАЗБРОС"]
-const GOOD_COLOR := Color(0.25, 0.85, 0.4)
-const BAD_COLOR := Color(1.0, 0.25, 0.25)
+const GOOD_COLOR := Color(1.0, 0.74, 0.3)
+const BAD_COLOR := Color(0.86, 0.2, 0.13)
+## Доли считаются равными с таким допуском.
+const EPS := 0.002
 
 
 class Door:
@@ -37,8 +42,9 @@ class Door:
 	var share := 0.5
 	var shown_share := 0.5
 	var panel: MeshInstance3D
-	var material: StandardMaterial3D
+	var material: ShaderMaterial
 	var base_color := Color.WHITE
+	var alpha := 0.5
 	var label: Label3D
 	var icon: Sprite3D
 	var note: Label3D
@@ -63,8 +69,8 @@ var rows: Array = []
 var reward_next := false
 
 var _panel_mesh: BoxMesh
-var _post_mesh: CylinderMesh
-var _bar_mesh: BoxMesh
+var _post_mesh: ArrayMesh
+var _bar_mesh: ArrayMesh
 var _icons: Array[Texture2D] = []
 
 
@@ -75,15 +81,22 @@ func setup(game_ref, balance_ref: Balance) -> void:
 		_icons.append(load(path))
 	_panel_mesh = BoxMesh.new()
 	_panel_mesh.size = Vector3(1.0, HEIGHT, 0.08)
-	_post_mesh = CylinderMesh.new()
-	_post_mesh.top_radius = 0.08
-	_post_mesh.bottom_radius = 0.09
-	_post_mesh.height = HEIGHT + 0.25
-	_post_mesh.radial_segments = 8
-	_post_mesh.material = Style.material(Color(0.96, 0.96, 1.0), 0.35)
-	_bar_mesh = BoxMesh.new()
-	_bar_mesh.size = Vector3(Geo.ROAD_HALF * 2.0 + 0.2, 0.16, 0.16)
-	_bar_mesh.material = _post_mesh.material
+	# Столб: камень, шапка и свеча наверху.
+	var post := MeshKit.new()
+	var h := HEIGHT + 0.25
+	post.add(MeshKit.box(Vector3(0.2, h, 0.26)), MeshKit.at(Vector3(0, h * 0.5, 0)), Style.STONE)
+	post.add(MeshKit.box(Vector3(0.28, 0.1, 0.32)), MeshKit.at(Vector3(0, 0.05, 0)), Style.STONE_DARK)
+	post.add(MeshKit.box(Vector3(0.28, 0.08, 0.32)), MeshKit.at(Vector3(0, h + 0.04, 0)), Style.STONE_DARK)
+	post.add(MeshKit.cyl(0.04, 0.045, 0.16, 6), MeshKit.at(Vector3(0, h + 0.16, 0)), Color(0.92, 0.86, 0.7))
+	post.add(MeshKit.cyl(0.0, 0.045, 0.13, 6), MeshKit.at(Vector3(0, h + 0.31, 0)), Style.FLAME, 0, MeshKit.FLAME)
+	_post_mesh = post.build()
+	# Балка над рядом: тёмное дерево с железными скобами.
+	var bar := MeshKit.new()
+	var w := Geo.ROAD_HALF * 2.0 + 0.5
+	bar.add(MeshKit.box(Vector3(w, 0.16, 0.2)), MeshKit.at(Vector3(0, 0, 0)), Style.WOOD_DARK)
+	for x: float in [-3.0, -1.5, 0.0, 1.5, 3.0]:
+		bar.add(MeshKit.box(Vector3(0.06, 0.2, 0.24)), MeshKit.at(Vector3(x, 0, 0)), Style.IRON)
+	_bar_mesh = bar.build()
 
 
 func reset() -> void:
@@ -141,7 +154,7 @@ func spawn_row(level: int, z := Geo.SPAWN_Z) -> void:
 			_show_lock(d)
 		if d.kind == Kind.MUL:
 			d.cap = maxi(4, roundi(balance.door_add_at(level) * balance.door_mul_cap))
-			d.note = Style.label3d(70, GOOD_COLOR)
+			d.note = Style.label3d(70, Style.GOOD)
 			d.note.text = "до +%d" % d.cap
 			d.note.position.y = 0.45
 			row.node.add_child(d.note)
@@ -154,7 +167,7 @@ func spawn_row(level: int, z := Geo.SPAWN_Z) -> void:
 		row.posts.append(post)
 	row.bar = MeshInstance3D.new()
 	row.bar.mesh = _bar_mesh
-	row.bar.position.y = HEIGHT + 0.2
+	row.bar.position.y = HEIGHT + 0.12
 	row.node.add_child(row.bar)
 	# Расширить хорошую дверь от начальной доли до предела стоит door_cost_at урона.
 	row.per_damage = (balance.door_max_share - share) / balance.door_cost_at(level, game.squad.dps())
@@ -172,10 +185,7 @@ func _make_door(row: Row, kind: int, value: int, share: float) -> Door:
 		d.base_color = Lanes.REWARD_COLORS[reward_of(kind)]
 	else:
 		d.base_color = GOOD_COLOR if is_good(kind) else BAD_COLOR
-	d.material = StandardMaterial3D.new()
-	d.material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	d.material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	d.material.albedo_color = Color(d.base_color, 0.5)
+	d.material = Style.glass_material(Color(d.base_color, 0.5))
 	d.panel = MeshInstance3D.new()
 	d.panel.mesh = _panel_mesh
 	d.panel.material_override = d.material
@@ -204,14 +214,16 @@ func _make_door(row: Row, kind: int, value: int, share: float) -> Door:
 func _show_lock(d: Door) -> void:
 	if d.locked:
 		d.label.text = str(ceili(d.lock_hp))
-		d.label.modulate = Color.WHITE
+		d.label.modulate = Style.TEXT
 		d.label.font_size = 120
-		d.material.albedo_color = Color(d.base_color.darkened(0.3), 0.28)
+		d.alpha = 0.3
+		d.material.set_shader_parameter("tint", Color(d.base_color.darkened(0.45), d.alpha))
 	else:
 		d.label.text = NAMES[d.kind]
 		d.label.modulate = d.base_color
 		d.label.font_size = 80
-		d.material.albedo_color = Color(d.base_color, 0.5)
+		d.alpha = 0.5
+		d.material.set_shader_parameter("tint", Color(d.base_color, d.alpha))
 
 
 ## Состав ряда. Хорошая дверь есть всегда, плохая — почти всегда.
@@ -397,7 +409,7 @@ func process(delta: float, speed: float) -> void:
 		if row.crossed:
 			row.fade = maxf(0.0, row.fade - delta * 2.2)
 			for d in row.doors:
-				d.material.albedo_color = Color(d.material.albedo_color, minf(d.material.albedo_color.a, 0.5 * row.fade))
+				d.material.set_shader_parameter("tint", Color(d.base_color, d.alpha * row.fade))
 				d.label.modulate.a = row.fade
 				d.label.outline_modulate.a = row.fade
 				if d.icon:
