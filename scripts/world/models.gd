@@ -7,7 +7,10 @@ extends RefCounted
 ## Для толп и стай из GLB берётся только сетка и текстура, а рисует их
 ## MultiMesh со своими шейдерами (движение и свечение считает видеокарта).
 
+## Повозка: длина 1, фонарь спереди (+z), козлы посередине, перекладина сзади.
 const CART := "res://assets/models/cart.glb"
+## Герой-фонарщик: скелет, клип «сидит» (Meshy).
+const HERO := "res://assets/models/hero.glb"
 ## Горожане толпы (Meshy, ~1000 треугольников, текстура 256, без скелета):
 ## молодая женщина, старик, молодой мужчина, старуха. Сверху толпа — масса
 ## людей, а полигоны нужны крысам. Рост 1, смотрят на +z.
@@ -271,7 +274,12 @@ render_mode cull_back;
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap;
 
 void fragment() {
-	ALBEDO = texture(albedo_tex, UV).rgb;
+	vec3 tex = texture(albedo_tex, UV).rgb;
+	ALBEDO = tex;
+	// Горящее стекло фонаря (светлые тёплые места текстуры) светится само,
+	// а вся повозка чуть подсвечена — она главная на экране.
+	float glass = smoothstep(0.62, 0.85, tex.r) * smoothstep(0.45, 0.65, tex.g) * (1.0 - smoothstep(0.45, 0.7, tex.b));
+	EMISSION = tex * 0.12 + vec3(1.0, 0.62, 0.25) * glass * 2.2;
 	ROUGHNESS = 0.8;
 	SPECULAR = 0.3;
 	RIM = 0.4;

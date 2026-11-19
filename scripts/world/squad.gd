@@ -38,15 +38,15 @@ const PERSON_SCALE := 1.0
 ## оглоблями вперёд (к крысам). Место под повозку — эллипс: полуоси по x,
 ## вперёд (с теми, кто тянет) и назад.
 const CART_SCALE := 2.35
-const CART_A := 0.95
-const CART_FRONT := 1.6
-const CART_BACK := 1.35
+const CART_A := 0.66
+const CART_FRONT := 1.25
+const CART_BACK := 1.2
 ## Линза фонаря и концы оглобель относительно середины повозки.
-const LENS := Vector3(0.0, 0.42 * CART_SCALE, -0.07 * CART_SCALE)
+const LENS := Vector3(0.0, 0.374 * CART_SCALE, -0.47 * CART_SCALE)
 ## Толкающие: места вдоль задней части повозки (от её середины).
 const PUSHERS := [
-	Vector3(-0.72, 0.0, 1.5), Vector3(-0.36, 0.0, 1.55), Vector3(0.0, 0.0, 1.57),
-	Vector3(0.36, 0.0, 1.55), Vector3(0.72, 0.0, 1.5),
+	Vector3(-0.42, 0.0, 1.36), Vector3(-0.14, 0.0, 1.4),
+	Vector3(0.14, 0.0, 1.4), Vector3(0.42, 0.0, 1.36),
 ]
 ## Сколько места оставить за повозкой под толкающих.
 const PUSH_ROOM := 0.55
@@ -56,7 +56,9 @@ const GAIT_BOB := 0.025
 const GAIT_SWAY := 0.03
 const GAIT_TWIST := 0.12
 ## Место героя на повозке (в координатах модели повозки, до разворота).
-const HERO_SEAT := Vector3(0.0, 0.2, -0.22)
+const HERO_SEAT := Vector3(0.0, 0.3, 0.0)
+## Герой ростом 1,8 в модели; на повозке — чуть крупнее горожан.
+const HERO_SCALE := 0.68
 
 var game  # Game
 var balance: Balance
@@ -117,8 +119,9 @@ var _light: OmniLight3D
 ## Огоньки факелов над людьми, герой на повозке, искры к фонарю.
 var _torches: MultiMesh
 var _torch_buf := PackedFloat32Array()
-var _hero: MeshInstance3D
+var _hero: Node3D
 var _spark_timer := 0.0
+var _roll := 0.0
 var _label_pulse := 0.0
 var _label_tint := Color.WHITE
 
@@ -185,12 +188,17 @@ func setup(game_ref, balance_ref: Balance) -> void:
 	add_child(_cart)
 
 	# Герой-фонарщик на повозке (пока модель горожанина; своя — потом).
-	_hero = MeshInstance3D.new()
-	_hero.mesh = Models.mesh_with(Models.CROWD[2], Models.PEOPLE_SHADER)
-	(_hero.mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("run_amount", 0.0)
-	_hero.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_hero = (load(Models.HERO) as PackedScene).instantiate()
 	_hero.top_level = true
 	add_child(_hero)
+	for node in _hero.find_children("*", "MeshInstance3D", true, false):
+		(node as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for node in _hero.find_children("*", "AnimationPlayer", true, false):
+		var player := node as AnimationPlayer
+		for anim_name in player.get_animation_list():
+			player.get_animation(anim_name).loop_mode = Animation.LOOP_LINEAR
+			player.play(anim_name)
+			break
 
 	# Факелы: у каждого огонёк над рукой.
 	var flame := QuadMesh.new()
@@ -482,12 +490,15 @@ func _sparks(dt: float) -> void:
 func _animate_cart() -> void:
 	_cart.visible = count > 0
 	var yaw := clampf(-_cart_vx * 0.05, -0.25, 0.25)
-	var bump := 0.012 * sin(_time * 9.0) if running else 0.0
-	var roll := 0.02 * sin(_time * 4.5) if running else 0.0
+	# Чем больше толкающих, тем бодрее катится повозка (только на вид).
+	var pace := 1.0 + 0.35 * clampf(log(maxf(count, 1) / 10.0) / log(10.0), 0.0, 1.5)
+	_roll += get_process_delta_time() * pace
+	var bump := 0.012 * sin(_roll * 9.0) if running else 0.0
+	var roll := 0.02 * sin(_roll * 4.5) if running else 0.0
 	var basis := Basis.from_euler(Vector3(bump, PI + yaw, roll)).scaled(Vector3.ONE * CART_SCALE)
 	_cart.global_transform = Transform3D(basis, Vector3(cart_x, 0.0, cart_z))
 	_hero.visible = _cart.visible
-	var hero_basis := Basis.from_euler(Vector3(bump, PI + yaw, roll)).scaled(Vector3.ONE * 0.85)
+	var hero_basis := Basis.from_euler(Vector3(bump, PI + yaw, roll)).scaled(Vector3.ONE * HERO_SCALE)
 	_hero.global_transform = Transform3D(hero_basis, Vector3(cart_x, 0.0, cart_z) + basis * HERO_SEAT)
 
 

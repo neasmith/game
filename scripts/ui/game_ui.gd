@@ -21,7 +21,14 @@ signal flash_requested
 const UI := ["button_primary", "button_secondary", "button_dark", "panel", "tile", "tile_blue", "bar_frame", "rat_king"]
 const ICONS := [
 	"fire_rate", "damage", "spread", "squad", "rat", "crown", "coin",
-	"pause", "sound_on", "sound_off", "vibration_on", "vibration_off",
+	"pause", "sound_on", "sound_off", "vibration_on", "vibration_off", "settings",
+]
+## Герой: описание для экрана героя.
+const HERO_TEXT := [
+	"The Lamplighter",
+	"Rides the lantern cart and keeps the flame alive.",
+	"Passive: the beam burns 15% hotter.",
+	"Flash: for 2 seconds the beam covers the whole road and burns 1.5× hotter. Recharges in 20 s.",
 ]
 const MODE_TITLES := ["THREE LANES", "JOURNEY"]
 const MODE_HINTS := [
@@ -36,7 +43,6 @@ var menu: Control
 var pause_menu: Control
 var over_menu: Control
 var boon_menu: Control
-var lens_menu: Control
 var _boon_buttons: Array[Button] = []
 var _boon_title: Label
 var _boon_map: HBoxContainer
@@ -70,8 +76,12 @@ var _shown_distance := -1
 var _menu_best: Label
 var _tap_label: Label
 var _menu_coins: Label
-var _mode_buttons: Array[Button] = []
+var _mode_toggle: Button
 var _mode_hint: Label
+var _settings_screen: Control
+var _hero_screen: Control
+var _cart_screen: Control
+var _cart_buttons: Array[Button] = []
 var _shop: Control
 var _shop_panel: PanelContainer
 var _shop_coins: Label
@@ -105,8 +115,7 @@ func setup() -> void:
 	pause_menu = _build_pause()
 	over_menu = _build_over()
 	boon_menu = _build_boons()
-	lens_menu = _build_lenses()
-	for screen in [hud, menu, pause_menu, over_menu, boon_menu, lens_menu]:
+	for screen in [hud, menu, pause_menu, over_menu, boon_menu]:
 		add_child(screen)
 		screen.visible = false
 	_flash = ColorRect.new()
@@ -600,20 +609,8 @@ func _build_menu() -> Control:
 	tap_column.add_child(_tap_label)
 	root.add_child(tap_column)
 
-	# Выбор режима и рекорд в нём.
+	# Рекорд и подсказка о режиме.
 	var modes := _center_column(0.5, 18)
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 24)
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for i in MODE_TITLES.size():
-		var button := _button(MODE_TITLES[i], false)
-		button.custom_minimum_size = Vector2(450, 120)
-		button.add_theme_font_size_override("font_size", 46)
-		button.pressed.connect(func(): mode_selected.emit(i))
-		row.add_child(button)
-		_mode_buttons.append(button)
-	modes.add_child(row)
 	_mode_hint = _label("", 40, false, Style.TEXT, 10)
 	_mode_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	modes.add_child(_mode_hint)
@@ -621,6 +618,12 @@ func _build_menu() -> Control:
 	_menu_best.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	modes.add_child(_menu_best)
 	root.add_child(modes)
+
+	# Шестерёнка — настройки.
+	var gear := _icon_button("settings", 120)
+	gear.position = Vector2(44, 40 + _safe_top)
+	gear.pressed.connect(func(): _open(_settings_screen))
+	root.add_child(gear)
 
 	var bottom := VBoxContainer.new()
 	bottom.anchor_left = 0.0
@@ -632,23 +635,147 @@ func _build_menu() -> Control:
 	bottom.alignment = BoxContainer.ALIGNMENT_END
 	bottom.add_theme_constant_override("separation", 40)
 	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var shop_button := _button("SHOP", true)
-	shop_button.icon = _icons["coin"]
-	shop_button.add_theme_constant_override("icon_max_width", 80)
-	shop_button.add_theme_constant_override("h_separation", 20)
-	shop_button.pressed.connect(open_shop)
-	bottom.add_child(_centered(shop_button))
-	bottom.add_child(_toggle_row())
-	# Модели сделаны в Tripo (бесплатные модели — по лицензии CC BY 4.0, нужна подпись).
-	var credit := _label("3D models made with Tripo and Meshy", 28, false, Style.MUTED, 0)
-	credit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	bottom.add_child(credit)
+	# Герой, повозка, лавка; ниже — маленькая кнопка старого режима.
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 22)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for spec in [["HERO", func(): _open(_hero_screen)], ["CART", func(): _open(_cart_screen)], ["SHOP", open_shop]]:
+		var button := _button(spec[0], spec[0] == "SHOP")
+		button.custom_minimum_size = Vector2(300, 130)
+		button.add_theme_font_size_override("font_size", 56)
+		button.pressed.connect(spec[1])
+		row.add_child(button)
+	bottom.add_child(row)
+	_mode_toggle = _button("", false)
+	_mode_toggle.custom_minimum_size = Vector2(420, 90)
+	_mode_toggle.add_theme_font_size_override("font_size", 38)
+	_mode_toggle.modulate = Color(1, 1, 1, 0.75)
+	_mode_toggle.pressed.connect(func(): mode_selected.emit(_mode_toggle.get_meta("target", 1)))
+	bottom.add_child(_centered(_mode_toggle))
 	root.add_child(bottom)
 
 	_shop = _build_shop()
 	root.add_child(_shop)
 	_shop.visible = false
+	_settings_screen = _build_settings()
+	_hero_screen = _build_hero()
+	_cart_screen = _build_cart()
+	for screen in [_settings_screen, _hero_screen, _cart_screen]:
+		root.add_child(screen)
+		screen.visible = false
 	return root
+
+
+## Открыто ли окно поверх меню (лавка, настройки, герой, повозка).
+func overlay_open() -> bool:
+	return _shop.visible or _settings_screen.visible or _hero_screen.visible or _cart_screen.visible
+
+
+func _open(screen: Control) -> void:
+	shop_opened.emit()
+	screen.visible = true
+	screen.modulate.a = 0.0
+	create_tween().tween_property(screen, "modulate:a", 1.0, 0.2)
+
+
+## Окно поверх меню: затемнение, панель, заголовок. Возвращает [окно, столбец].
+func _overlay(title_text: String) -> Array:
+	var root := _screen()
+	root.add_child(_dim())
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(center)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _panel_style(54))
+	center.add_child(panel)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 24)
+	column.custom_minimum_size = Vector2(880, 0)
+	panel.add_child(column)
+	var title := _label(title_text, 92, true, Style.CANDLE)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(title)
+	return [root, column]
+
+
+func _back_button(screen_ref: Callable) -> CenterContainer:
+	var back := _button("Back", false)
+	back.pressed.connect(func(): (screen_ref.call() as Control).visible = false)
+	return _centered(back)
+
+
+func _text(text: String, size: int, color := Style.TEXT) -> Label:
+	var label := _label(text, size, false, color, 0)
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.custom_minimum_size = Vector2(860, 0)
+	return label
+
+
+## Настройки: звук и вибрация; остальное — потом.
+func _build_settings() -> Control:
+	var parts := _overlay("SETTINGS")
+	var column: VBoxContainer = parts[1]
+	column.add_child(_toggle_row())
+	column.add_child(_text("Sound · Vibration", 36, Style.MUTED))
+	column.add_child(_spacer(10))
+	column.add_child(_text("More settings are coming soon.", 40))
+	column.add_child(_spacer(10))
+	# Обычная крыса — бесплатная модель Tripo (CC BY 4.0): подпись обязательна.
+	column.add_child(_text("Rat models made with Tripo (CC BY 4.0)", 28, Style.MUTED))
+	column.add_child(_back_button(func(): return _settings_screen))
+	return parts[0]
+
+
+## Герой: пока один; места под будущих закрыты.
+func _build_hero() -> Control:
+	var parts := _overlay("HERO")
+	var column: VBoxContainer = parts[1]
+	var name_label := _label(HERO_TEXT[0], 64, true, Style.TEXT, 12)
+	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(name_label)
+	column.add_child(_text(HERO_TEXT[1], 38, Style.MUTED))
+	column.add_child(_text(HERO_TEXT[2], 42, Style.GOOD))
+	column.add_child(_text(HERO_TEXT[3], 42, Style.CANDLE))
+	column.add_child(_spacer(10))
+	var slots := HBoxContainer.new()
+	slots.alignment = BoxContainer.ALIGNMENT_CENTER
+	slots.add_theme_constant_override("separation", 22)
+	for i in 2:
+		var locked := _button("Coming soon", false)
+		locked.custom_minimum_size = Vector2(400, 110)
+		locked.add_theme_font_size_override("font_size", 40)
+		locked.disabled = true
+		locked.modulate = Color(1, 1, 1, 0.45)
+		slots.add_child(locked)
+	column.add_child(slots)
+	column.add_child(_back_button(func(): return _hero_screen))
+	return parts[0]
+
+
+## Повозка: выбор линзы (запоминается).
+func _build_cart() -> Control:
+	var parts := _overlay("CART")
+	var column: VBoxContainer = parts[1]
+	column.add_child(_text("Choose the lens. It stays until you change it.", 38, Style.MUTED))
+	for i in 3:
+		var button := _button("", false)
+		button.custom_minimum_size = Vector2(860, 190)
+		button.add_theme_font_size_override("font_size", 46)
+		button.pressed.connect(func(): lens_chosen.emit(i))
+		column.add_child(_centered(button))
+		_cart_buttons.append(button)
+	column.add_child(_back_button(func(): return _cart_screen))
+	return parts[0]
+
+
+## lenses: [[id, название, описание, ...], ...]; current — выбранная.
+func refresh_cart(lenses: Array, current: int) -> void:
+	for i in _cart_buttons.size():
+		_cart_buttons[i].text = "%s\n%s" % [lenses[i][1], lenses[i][2]]
+		_button_styles(_cart_buttons[i], "button_primary" if i == current else "button_secondary")
 
 
 ## Монеты в правом верхнем углу.
@@ -899,58 +1026,6 @@ func _centered(control: Control) -> CenterContainer:
 	return box
 
 
-# ---------- выбор линзы ----------
-
-func _build_lenses() -> Control:
-	var root := _screen()
-	root.add_child(_dim())
-	var column := _center_column(0.45, 30)
-	column.offset_top = -520
-	column.offset_bottom = 520
-	var title := _label("CHOOSE A LENS", 96, true, Style.CANDLE)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	column.add_child(title)
-	var sub := _label("The lamplighter fits it to the lantern before the road", 40, false, Style.MUTED, 0)
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	column.add_child(sub)
-	column.add_child(_spacer(20))
-	for i in 3:
-		var button := _button("", true)
-		button.custom_minimum_size = Vector2(900, 200)
-		button.add_theme_font_size_override("font_size", 50)
-		button.pressed.connect(func(): lens_chosen.emit(i))
-		column.add_child(_centered(button))
-		_lens_buttons.append(button)
-	column.add_child(_spacer(10))
-	var back := _button("Back", false)
-	back.pressed.connect(func():
-		hide_lenses()
-		menu.visible = true)
-	column.add_child(_centered(back))
-	root.add_child(column)
-	return root
-
-
-## lenses: [[id, название, описание, ...], ...]; current — последняя выбранная.
-func show_lenses(lenses: Array, current: int) -> void:
-	for i in _lens_buttons.size():
-		var button := _lens_buttons[i]
-		button.text = "%s\n%s" % [lenses[i][1], lenses[i][2]]
-		_button_styles(button, "button_primary" if i == current else "button_secondary")
-	menu.visible = false
-	lens_menu.visible = true
-	lens_menu.modulate.a = 0.0
-	create_tween().tween_property(lens_menu, "modulate:a", 1.0, 0.2)
-
-
-func hide_lenses() -> void:
-	lens_menu.visible = false
-
-
-func lenses_open() -> bool:
-	return lens_menu.visible
-
-
 # ---------- итоги ----------
 
 func _build_over() -> Control:
@@ -1026,16 +1101,18 @@ func show_menu(info: Dictionary) -> void:
 	var best: int = info.best
 	var current: int = info.mode
 	_menu_best.text = ("Best: %d m" % best) if best > 0 else ""
-	_mode_hint.text = MODE_HINTS[current]
-	for i in _mode_buttons.size():
-		_button_styles(_mode_buttons[i], "button_primary" if i == current else "button_secondary")
+	_mode_hint.text = MODE_TITLES[current] + " · " + MODE_HINTS[current]
+	var other := 1 - current
+	_mode_toggle.text = "Play " + MODE_TITLES[other].to_lower().capitalize()
+	_mode_toggle.set_meta("target", other)
+	if info.has("lenses"):
+		refresh_cart(info.lenses, info.lens)
 	refresh_shop(info)
 	_shop.visible = false
 	hud.visible = false
 	pause_menu.visible = false
 	over_menu.visible = false
 	boon_menu.visible = false
-	lens_menu.visible = false
 	menu.visible = true
 	menu.modulate.a = 0.0
 	create_tween().tween_property(menu, "modulate:a", 1.0, 0.3)
@@ -1046,7 +1123,6 @@ func show_hud(best: int) -> void:
 	pause_menu.visible = false
 	over_menu.visible = false
 	boon_menu.visible = false
-	lens_menu.visible = false
 	hud.visible = true
 	_flash_state = ""
 	_shown_distance = -1

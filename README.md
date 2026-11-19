@@ -20,8 +20,8 @@ The main mode is a **journey**: four districts, each ending with its own monster
 
 - **The crowd pushes the cart from behind.** The front row leans into the back of the cart; everyone else walks behind it and beside it, across the road. When the cart moves, the crowd flows after it with a lag and squeezes against the walls. Nobody has a skeleton: a calm gait in the shader (step, weight shift, shoulders turning, each person at their own pace) is enough from this camera and costs nothing. Every townsperson carries a torch, and sparks fly from the torches into the lantern.
 - **The beam is the weapon.** An even cone from the lens: narrow at the cart, widening steadily to its full width at the far end. Everything inside it burns at the same time. Heat fades towards the far end, like real light.
-- **The lamplighter rides the cart.** Passive: +15% heat. Active: **Flash** (button bottom right, Space on a computer) — for 2 seconds the beam covers the whole road at full strength and 1.5× heat; recharges in 20 s.
-- **Choose a lens before the run:** Clear (balanced), Wide (shorter, 1.5× wider, a little cooler) or Focus (longer, narrower, 1.35× hotter).
+- **The lamplighter sits on the cart** behind the lantern. Passive: +15% heat. Active: **Flash** (button bottom right, Space on a computer) — for 2 seconds the beam covers the whole road at full strength and 1.5× heat; recharges in 20 s.
+- **The lens is chosen on the Cart screen** and stays until you change it: Clear (balanced), Wide (0.65× reach, 1.6× width, 1.25× heat — holds the road up close) or Focus (1.45× reach, 0.55× width, 0.85× heat — reaches far but must be steered). About a third of hordes walk along a wall, so a narrow beam has to move.
 - **Rats fear the light:** inside the beam they slow down (chargers don't care, the king barely does).
 - **The crowd powers the lantern.** Heat grows with the square root of the crowd, reach and width grow a little too. Upgrades add **Heat**, **Reach** and **Width**, and you can see them on the road: the beam gets longer, wider and whiter.
 - **The journey:** The Outskirts, The Market, The Graveyard, The Cathedral. Each district is three waves and ends with its own boss: **the Rat King** (huge and tough; hordes flank you while you burn him), **the Brood Mother** (slow, keeps birthing fast rats until she burns), **the Burrower** (dives under the road and comes up closer, at the side) and **the Plague Cultist** (inside his aura the beam is weaker and rats stop fearing the light). Burn the fourth and the beacon is lit; the run goes on for a record. Three lanes cycle the same bosses.
@@ -58,10 +58,11 @@ The walls are low, so the beam shines over them. Standing at a wall you can burn
 
 ## The look
 
-- **Models made with [Tripo](https://www.tripo3d.ai) and [Meshy](https://www.meshy.ai)** from our concept art, in one painted, inked, dark gothic style: the lantern cart, four townsfolk (a young woman, an old man, a young man and an old woman, each with a torch), the rat, the Rat King, the Plague Cultist and two gates. Seen from above the crowd is a mass of people, so every townsperson is only ~1000 triangles with a 256 px texture and no skeleton; the triangles go to the rats instead (up to 1400 on screen). Tools in `tools/models/`.
+- **Models** generated from our concept art, in one painted, inked, dark gothic style: the lantern cart, the lamplighter, four townsfolk (a young woman, an old man, a young man and an old woman, each with a torch), the rat, the Rat King, the Plague Cultist and two gates. Seen from above the crowd is a mass of people, so every townsperson is only ~1000 triangles with a 256 px texture and no skeleton; the triangles go to the rats instead (up to 1400 on screen). Tools in `tools/models/`.
 - **Bosses:** the Rat King has his own model (crowned, 4k triangles); the Plague Cultist is a rigged model that really walks (skeletal animation; only one on screen). The Brood Mother and the Burrower are still tinted, resized rats.
 - **Doors are stone gates:** good doors have wooden leaves, bad ones a portcullis. The opening glows in the door's colour and stays see-through, so rats behind a gate stay visible.
-- **Still placeholders:** the lamplighter (a townsman model until his seated pose arrives) and the old cart (dark lens, shafts in front).
+- **The cart** has a lit lantern in front, the driver's bench in the middle and a push bar at the back. The lamplighter is a rigged model playing a sitting loop. The cart rocks faster with a bigger crowd (only for the look; the road speed is the difficulty and does not change).
+- **Menu:** Hero, Cart and Shop screens, a gear for Settings (sound, vibration; more to come). The frozen Three lanes mode is a small button at the bottom.
 - **Night:** a dark moonlit town, fog, houses with lit windows, dead trees, graveyards. Most of the light comes from the lantern.
 - **The beam lights the stones themselves:** the road, ground and wall shaders read the beam's shape from global shader parameters, so lit cobblestones look lit, not painted over. A spotlight lights the rats, doors and people in the beam.
 - **Lamps along the road are lit up to your record.** Past it they are dark, and your crowd lights each one as it walks by. Braziers and a fallen lantern mark where your best run ended.
@@ -103,7 +104,7 @@ scripts/meta.gd           candles and the shop between runs
 scripts/geo.gd            road geometry for both modes
 scripts/style.gd          palette, fonts, shared materials (stained glass, light pools)
 scripts/save_data.gd      records per mode, candles, shop levels, settings (user://save.cfg)
-scripts/world/models.gd   loads the Tripo models; shaders for people, rats, eyes, flames, cart
+scripts/world/models.gd   loads the models; shaders for people, rats, eyes, flames, cart, gates
 scripts/world/squad.gd    the crowd and the cart: formation, haulers, beam strength, upgrades
 scripts/world/beam.gd     the lantern beam: shape, heat, door charging, lighting
 scripts/world/enemies.gd  rats and the Rat King: hordes, fear of light, burning, rendering
@@ -113,7 +114,7 @@ scripts/world/scenery.gd  road, walls, lamps to the record, houses, trees, grave
 scripts/world/effects.gd  sparks, ash, flares, scorch marks, floating text, camera shake
 scripts/world/mesh_kit.gd builds scenery props from primitives
 scripts/audio/sound.gd    sound effects and music with a muffled menu mix
-scripts/ui/game_ui.gd     menu, mode switch, shop, HUD, pause, results, hints, vignette
+scripts/ui/game_ui.gd     menu, settings, hero and cart screens, shop, HUD, pause, results, hints, vignette
 tools/balance_bot.gd      headless balance bot
 tools/gen_audio.py        sound and music generator
 tools/models/             scripts that prepare models for the phone (incl. baking animations)
@@ -189,7 +190,7 @@ python3 tools/gen_audio.py
 
 ## Credits and licences
 
-- **3D models:** made with [Tripo](https://www.tripo3d.ai) (free models, CC BY 4.0) and [Meshy](https://www.meshy.ai) from our concept art, then reduced for phones. The menu shows "3D models made with Tripo and Meshy".
+- **3D models:** generated for this project from our concept art, then reduced for phones. The rat and the small filler rats are free [Tripo](https://www.tripo3d.ai) models (CC BY 4.0); they are credited in Settings.
 - Code, interface art, sounds and music: made for this project.
 - App icon and concept art: generated for this project from our own prompts.
 - Fonts: [Grenze Gotisch](https://fonts.google.com/specimen/Grenze+Gotisch) by the Grenze Gotisch Project Authors (titles) and [Alegreya Sans](https://fonts.google.com/specimen/Alegreya+Sans) by the Alegreya Sans Project Authors (text), both under the SIL Open Font License 1.1 (see `assets/fonts/FONTS-OFL.txt`).

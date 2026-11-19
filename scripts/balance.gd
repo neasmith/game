@@ -61,7 +61,7 @@ extends Resource
 @export_group("Крысы")
 @export var enemy_hp := 0.65
 ## Во сколько раз за волну растёт жизнь крыс.
-@export var enemy_hp_growth := 1.37
+@export var enemy_hp_growth := 1.42
 @export var enemy_speed := 6.0
 ## На сколько за волну растёт скорость крыс (0.04 = +4%) и её предел.
 @export var enemy_speed_growth := 0.04
@@ -123,7 +123,7 @@ extends Resource
 @export var door_max_share := 0.78
 ## Доля рядов с умножением (кроме награды за короля) и с улучшением луча.
 @export var door_mul_chance := 0.12
-@export var door_upgrade_chance := 0.38
+@export var door_upgrade_chance := 0.19
 ## Доля рядов из трёх дверей (остальные — из двух).
 @export var door_three_chance := 0.5
 ## Предел прибавки у двери «×2» в числах «+N» этой волны (растёт от света вдвое).

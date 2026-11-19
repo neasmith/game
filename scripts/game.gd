@@ -48,10 +48,12 @@ const BOSS_INFO := [
 	["THE PLAGUE CULTIST", "Near him the light fails"],
 ]
 ## Линзы: id, название, описание, множители жара, длины, ширины луча.
+## У каждой своя роль: фокус достаёт далеко, но узкий и холоднее; широкая
+## держит всю дорогу и жжёт сильнее, но коротко; обычная — середина.
 const LENSES := [
 	["clear", "Clear lens", "Balanced beam", 1.0, 1.0, 1.0],
-	["wide", "Wide lens", "Short and wide: covers the road", 0.9, 0.7, 1.5],
-	["focus", "Focus lens", "Long and narrow, burns hotter", 1.35, 1.3, 0.6],
+	["wide", "Wide lens", "Short and wide, burns hotter up close", 1.25, 0.65, 1.6],
+	["focus", "Focus lens", "Long and narrow, a little cooler", 0.85, 1.45, 0.55],
 ]
 ## Герой: прибавка к жару; «Вспышка» — столько секунд луч на всю дорогу, жарче
 ## в FLASH_HEAT раз; перезарядка.
@@ -286,7 +288,7 @@ func enter_menu() -> void:
 
 
 func _menu_info() -> Dictionary:
-	return {"mode": mode, "best": save.best[mode_id()], "coins": save.coins, "save": save}
+	return {"mode": mode, "best": save.best[mode_id()], "coins": save.coins, "save": save, "lenses": LENSES, "lens": lens}
 
 
 func start_run(seed_value := -1) -> void:
@@ -654,7 +656,11 @@ func _spawn_group() -> void:
 			var roll := rng.randf()
 			var fast_share := minf(0.3, 0.06 * level)
 			if roll < 0.6 or level == 0:
-				_blob(rng.randf_range(-half, half), size, Enemies.Kind.NORMAL, fast_share)
+				# Часть стай идёт вдоль края дороги: узкий луч приходится водить.
+				var x := rng.randf_range(-half, half)
+				if level >= 1 and rng.randf() < 0.35:
+					x = (half - 0.4) * (-1.0 if rng.randf() < 0.5 else 1.0)
+				_blob(x, size, Enemies.Kind.NORMAL, fast_share)
 			elif roll < 0.8:
 				_rows(1 + size / 10, mini(size + 2, roundi(8 * wide)), Enemies.Kind.NORMAL)
 			else:
@@ -1241,26 +1247,21 @@ func _on_menu() -> void:
 	enter_menu()
 
 
-## Касание в меню: сначала выбор линзы, потом забег.
 func _on_start() -> void:
-	if state != State.MENU or ui.lenses_open():
+	if state != State.MENU or ui.overlay_open():
 		return
 	_click()
-	if bot_mode:
-		start_run()
-		return
-	ui.show_lenses(LENSES, lens)
+	start_run()
 
 
+## Линза выбирается на экране повозки и запоминается.
 func _on_lens_chosen(index: int) -> void:
-	if state != State.MENU:
-		return
 	_click()
 	lens = index
 	save.lens = LENSES[index][0]
-	save.save()
-	ui.hide_lenses()
-	start_run()
+	if not bot_mode:
+		save.save()
+	ui.refresh_cart(LENSES, lens)
 
 
 func _on_mode_selected(value: int) -> void:
