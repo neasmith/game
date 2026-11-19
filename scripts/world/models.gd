@@ -30,28 +30,35 @@ const FILLERS := [
 ## Где у крысы глаза (в координатах модели) — для светящихся точек.
 const RAT_EYES := [Vector3(-0.036, 0.248, 0.398), Vector3(-0.111, 0.247, 0.397)]
 
-## Горожане: текстура × цвет экземпляра (одежда чуть разная), покачивание
-## при ходьбе и наклон вперёд у тех, кто тянет повозку (INSTANCE_CUSTOM.y).
-## Тёплая подсветка контура — от фонаря.
+## Горожане: текстура × цвет экземпляра (одежда чуть разная) и спокойная
+## «походка» без скелета: шаг вверх-вниз, перенос веса с боку на бок, поворот
+## плеч (ступни стоят, верх качается). У каждого своя фаза (INSTANCE_CUSTOM.x)
+## и чуть свой темп. Толкающие повозку налегают вперёд (INSTANCE_CUSTOM.y).
+## Те же формулы повторяет Squad._torch_local для огня факела.
 const PEOPLE_SHADER := """
 shader_type spatial;
 render_mode cull_back;
 
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap;
 uniform float run_amount = 1.0;
+uniform float gait_time = 0.0;
 // Немного собственного света, чтобы рисованные текстуры читались в темноте.
 uniform float self_light = 0.2;
 
 varying vec3 v_tint;
 
 void vertex() {
-	// Спокойный шаг: лёгкое покачивание, без беготни.
-	float t = TIME * 6.0 + INSTANCE_CUSTOM.x;
+	float speed = 1.0 + 0.15 * fract(INSTANCE_CUSTOM.x * 0.37);
+	float t = gait_time * 5.2 * speed + INSTANCE_CUSTOM.x;
 	float h = VERTEX.y;
-	VERTEX.y += run_amount * 0.02 * abs(sin(t));
-	VERTEX.x += run_amount * 0.012 * sin(t * 0.5) * h;
-	// Тянущие повозку наклоняются вперёд (к -z после поворота модели — к +z в модели).
-	VERTEX.z += INSTANCE_CUSTOM.y * 0.22 * h;
+	float step = sin(t);
+	float tw = run_amount * 0.12 * step * h;
+	VERTEX.xz = vec2(VERTEX.x * cos(tw) - VERTEX.z * sin(tw), VERTEX.x * sin(tw) + VERTEX.z * cos(tw));
+	NORMAL.xz = vec2(NORMAL.x * cos(tw) - NORMAL.z * sin(tw), NORMAL.x * sin(tw) + NORMAL.z * cos(tw));
+	VERTEX.x += run_amount * 0.03 * step * h;
+	VERTEX.y += run_amount * 0.025 * abs(cos(t));
+	// Толкающие налегают на повозку (к +z в модели — вперёд после поворота).
+	VERTEX.z += INSTANCE_CUSTOM.y * 0.3 * h;
 	v_tint = COLOR.rgb;
 }
 

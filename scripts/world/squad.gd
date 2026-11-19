@@ -2,8 +2,9 @@ class_name Squad
 extends Node3D
 ## Толпа горожан с повозкой-фонарём.
 ##
-## Повозка идёт впереди, двое тянут её за оглобли. Остальные идут за ней и по
-## бокам — фонарь светит вперёд, и стоять перед ним незачем. Места — половина
+## Повозку толкают сзади: первый ряд (PUSHERS) налегает на её заднюю часть,
+## остальные идут следом и по бокам — фонарь светит вперёд, и стоять перед ним
+## незачем. Места — половина
 ## «спирали подсолнуха» (задняя), растянутая вширь почти на всю дорогу и
 ## раздвинутая так, чтобы осталось место под повозку.
 ## Когда повозка сдвигается, толпа перетекает за ней с запаздыванием, а у
@@ -44,7 +45,20 @@ const CART_FRONT := 1.6
 const CART_BACK := 1.35
 ## Линза фонаря и концы оглобель относительно середины повозки.
 const LENS := Vector3(0.0, 0.42 * CART_SCALE, -0.07 * CART_SCALE)
-const HAULERS := [Vector3(-0.3, 0.0, -1.27), Vector3(0.3, 0.0, -1.27)]
+## Толкающие: места вдоль задней части повозки (от её середины).
+const PUSHERS := [
+	Vector3(-0.72, 0.0, 1.5), Vector3(-0.36, 0.0, 1.55), Vector3(0.0, 0.0, 1.57),
+	Vector3(0.36, 0.0, 1.55), Vector3(0.72, 0.0, 1.5),
+]
+## Сколько места оставить за повозкой под толкающих.
+const PUSH_ROOM := 0.55
+## Факел в правой руке, в координатах модели (модель смотрит на +z).
+const TORCH := Vector3(-0.15, 0.92, 0.05)
+## Походка: шагов в секунду (у каждого чуть своя) и размахи.
+const GAIT_RATE := 5.2
+const GAIT_BOB := 0.025
+const GAIT_SWAY := 0.03
+const GAIT_TWIST := 0.12
 ## Место героя на повозке (в координатах модели повозки, до разворота).
 const HERO_SEAT := Vector3(0.0, 0.2, -0.22)
 
@@ -289,9 +303,9 @@ func visible_count() -> int:
 
 
 ## Места людей (см. описание вверху). Считаются от середины повозки, потом
-## всё сдвигается так, чтобы передний край (тянущие) был на FRONT_Z.
+## всё сдвигается так, чтобы передний край повозки был на FRONT_Z.
 func _layout() -> void:
-	var haulers := mini(_n, HAULERS.size())
+	var haulers := mini(_n, PUSHERS.size())
 	var m := _n - haulers
 	var density := clampf(float(_n) / maxf(max_visible, 1.0), 0.0, 1.0)
 	var s := lerpf(balance.crowd_spacing, balance.crowd_spacing_dense, sqrt(density))
@@ -304,7 +318,7 @@ func _layout() -> void:
 	var max_z := CART_BACK
 	var max_x := CART_A
 	for i in haulers:
-		var h: Vector3 = HAULERS[i]
+		var h: Vector3 = PUSHERS[i]
 		_tx[i] = h.x
 		_tz[i] = h.z
 	for j in m:
@@ -319,7 +333,8 @@ func _layout() -> void:
 		if d > 0.0001:
 			dx = x / d
 			dz = z / d
-		var edge := 1.0 / sqrt(dx * dx / (CART_A * CART_A) + dz * dz / (CART_BACK * CART_BACK))
+		var back := CART_BACK + PUSH_ROOM
+		var edge := 1.0 / sqrt(dx * dx / (CART_A * CART_A) + dz * dz / (back * back))
 		var d2 := sqrt(d * d + edge * edge)
 		_tx[i] = dx * d2
 		_tz[i] = dz * d2
@@ -422,12 +437,12 @@ func animate(delta: float) -> void:
 	var wobble := 0.035 if running else 0.02
 	for i in _n:
 		var ph := _ph[i]
-		var tx := _target_x(i, sx) if i >= HAULERS.size() else sx + _tx[i]
+		var tx := _target_x(i, sx) if i >= PUSHERS.size() else sx + _tx[i]
 		var tz := _tz[i] + shift
-		if i >= HAULERS.size():
+		if i >= PUSHERS.size():
 			tx += wobble * sin(_time * 1.7 + ph)
 			tz += wobble * cos(_time * 1.3 + ph * 1.7)
-		var k := _k[i] if i >= HAULERS.size() else 80.0
+		var k := _k[i] if i >= PUSHERS.size() else 80.0
 		var damping := 1.5 * sqrt(k)
 		var vx := _vx[i] + ((tx - _px[i]) * k - _vx[i] * damping) * dt
 		var vz := _vz[i] + ((tz - _pz[i]) * k - _vz[i] * damping) * dt
@@ -441,6 +456,7 @@ func animate(delta: float) -> void:
 	var run := 1.0 if running else 0.12
 	for mat in _materials:
 		mat.set_shader_parameter("run_amount", run)
+		mat.set_shader_parameter("gait_time", _time)
 	_animate_cart()
 	_sparks(dt)
 	var flicker := 1.0 + 0.05 * sin(_time * 13.0) + 0.035 * sin(_time * 29.0 + 1.3)
@@ -456,14 +472,15 @@ func animate(delta: float) -> void:
 ## Искры летят от факелов к фонарю: толпа питает свет. Чем больше людей,
 ## тем гуще поток.
 func _sparks(dt: float) -> void:
-	if not running or _n <= HAULERS.size() or game == null:
+	if not running or _n <= PUSHERS.size() or game == null:
 		return
 	_spark_timer -= dt
 	var lens := lens_position()
 	while _spark_timer <= 0.0:
 		_spark_timer += 0.6 / sqrt(float(_n))
-		var i := _rng.randi_range(HAULERS.size(), _n - 1)
-		var from := Vector3(_px[i], 0.95 * _scale[i], _pz[i])
+		var i := _rng.randi_range(PUSHERS.size(), _n - 1)
+		var t := i * 16
+		var from := Vector3(_torch_buf[t + 3], _torch_buf[t + 7], _torch_buf[t + 11])
 		game.effects.spark(from, lens)
 
 
@@ -478,6 +495,23 @@ func _animate_cart() -> void:
 	_hero.visible = _cart.visible
 	var hero_basis := Basis.from_euler(Vector3(bump, PI + yaw, roll)).scaled(Vector3.ONE * 0.85)
 	_hero.global_transform = Transform3D(hero_basis, Vector3(cart_x, 0.0, cart_z) + basis * HERO_SEAT)
+
+
+## Где факел человека i в координатах модели сейчас, с учётом походки
+## (те же формулы, что в шейдере людей).
+func _torch_local(i: int) -> Vector3:
+	var run := 1.0 if running else 0.12
+	var lean := 1.0 if (i < PUSHERS.size() and running) else 0.0
+	var speed := 1.0 + 0.15 * fposmod(_ph[i] * 0.37, 1.0)
+	var t := _time * GAIT_RATE * speed + _ph[i]
+	var step := sin(t)
+	var p := TORCH
+	var tw := run * GAIT_TWIST * step * p.y
+	p = Vector3(p.x * cos(tw) - p.z * sin(tw), p.y, p.x * sin(tw) + p.z * cos(tw))
+	p.x += run * GAIT_SWAY * step * p.y
+	p.y += run * GAIT_BOB * absf(cos(t))
+	p.z += lean * 0.3 * p.y
+	return p
 
 
 ## Переносит положения в буферы двух MultiMesh. Человек смотрит вперёд
@@ -505,21 +539,22 @@ func _write_buffers() -> void:
 		_buffer[b + 9] = 0.0
 		_buffer[b + 10] = c
 		_buffer[b + 11] = _pz[i]
-		# Огонёк факела над правой рукой (в координатах модели: x 0.16, y 0.95).
+		# Огонёк на конце факела; качается вместе с походкой (как в шейдере людей).
+		var hand := _torch_local(i)
 		var t := i * 16
 		var fs := 0.17 * _scale[i]
 		_torch_buf[t] = fs
 		_torch_buf[t + 1] = 0.0
 		_torch_buf[t + 2] = 0.0
-		_torch_buf[t + 3] = _px[i] + c * 0.16 + s * 0.05
+		_torch_buf[t + 3] = _px[i] + c * hand.x + s * hand.z
 		_torch_buf[t + 4] = 0.0
 		_torch_buf[t + 5] = fs
 		_torch_buf[t + 6] = 0.0
-		_torch_buf[t + 7] = sc * 0.95
+		_torch_buf[t + 7] = sc * hand.y
 		_torch_buf[t + 8] = 0.0
 		_torch_buf[t + 9] = 0.0
 		_torch_buf[t + 10] = fs
-		_torch_buf[t + 11] = _pz[i] - s * 0.16 + c * 0.05
+		_torch_buf[t + 11] = _pz[i] - s * hand.x + c * hand.z
 		_torch_buf[t + 12] = _ph[i] * 5.0
 		_torch_buf[t + 13] = 0.55
 		_torch_buf[t + 14] = 0.0
@@ -530,7 +565,7 @@ func _write_buffers() -> void:
 		_buffer[b + 14] = tint.b
 		_buffer[b + 15] = 1.0
 		_buffer[b + 16] = _ph[i]
-		_buffer[b + 17] = 1.0 if (i < HAULERS.size() and running) else 0.0
+		_buffer[b + 17] = 1.0 if (i < PUSHERS.size() and running) else 0.0
 		_buffer[b + 18] = 0.0
 		_buffer[b + 19] = 0.0
 	_torches.buffer = _torch_buf

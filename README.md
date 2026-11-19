@@ -18,7 +18,7 @@ The main mode is a **journey**: four districts, each ending with its own monster
 
 ## How it plays
 
-- **The cart leads.** Two townsfolk pull it by the shafts; everyone else walks behind it and beside it, across the road. When the cart moves, the crowd flows after it with a lag and squeezes against the walls. Every townsperson carries a torch, and sparks fly from the torches into the lantern.
+- **The crowd pushes the cart from behind.** The front row leans into the back of the cart; everyone else walks behind it and beside it, across the road. When the cart moves, the crowd flows after it with a lag and squeezes against the walls. Nobody has a skeleton: a calm gait in the shader (step, weight shift, shoulders turning, each person at their own pace) is enough from this camera and costs nothing. Every townsperson carries a torch, and sparks fly from the torches into the lantern.
 - **The beam is the weapon.** An even cone from the lens: narrow at the cart, widening steadily to its full width at the far end. Everything inside it burns at the same time. Heat fades towards the far end, like real light.
 - **The lamplighter rides the cart.** Passive: +15% heat. Active: **Flash** (button bottom right, Space on a computer) — for 2 seconds the beam covers the whole road at full strength and 1.5× heat; recharges in 20 s.
 - **Choose a lens before the run:** Clear (balanced), Wide (shorter, 1.5× wider, a little cooler) or Focus (longer, narrower, 1.35× hotter).
@@ -58,7 +58,7 @@ The walls are low, so the beam shines over them. Standing at a wall you can burn
 
 ## The look
 
-- **Models made with [Tripo](https://www.tripo3d.ai) and [Meshy](https://www.meshy.ai)** from our concept art, in one painted, inked, dark gothic style: the lantern cart, three townsfolk and a rat. Seen from above the crowd is a mass of people, so every townsperson is only ~400 triangles with no skeleton and just a gentle sway; the triangles go to the rats instead (up to 1400 on screen). Tools in `tools/models/`.
+- **Models made with [Tripo](https://www.tripo3d.ai) and [Meshy](https://www.meshy.ai)** from our concept art, in one painted, inked, dark gothic style: the lantern cart, three townsfolk and a rat. Seen from above the crowd is a mass of people, so every townsperson is only ~400 triangles with no skeleton; the triangles go to the rats instead (up to 1400 on screen). Tools in `tools/models/`.
 - **Placeholders until the real models arrive:** the lamplighter is a townsman model, the bosses are tinted, resized rats, the cultist is the old man in purple.
 - **Night:** a dark moonlit town, fog, houses with lit windows, dead trees, graveyards. Most of the light comes from the lantern.
 - **The beam lights the stones themselves:** the road, ground and wall shaders read the beam's shape from global shader parameters, so lit cobblestones look lit, not painted over. A spotlight lights the rats, doors and people in the beam.
