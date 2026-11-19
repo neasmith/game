@@ -1,16 +1,17 @@
 class_name Meta
 extends RefCounted
 ## Прогрессия между забегами: свечи за забег и постоянные улучшения в лавке.
-## (В коде валюта по-прежнему зовётся coins.)
+## (В коде валюта по-прежнему зовётся coins, а id улучшений — старые,
+## чтобы не потерять покупки в сохранениях.)
 ##
 ## Честное правило: следующий уровень любого улучшения стоит примерно 1–3 забега.
 ## Цены растут плавно, без стены и без «двух валют»; всё можно купить игрой.
 
 const ITEMS := [
-	{"id": "squad", "name": "Толпа", "icon": "squad", "max": 10, "price": 40, "growth": 1.38},
-	{"id": "fire", "name": "Скорострельность", "icon": "fire_rate", "max": 10, "price": 50, "growth": 1.38},
-	{"id": "damage", "name": "Урон", "icon": "damage", "max": 10, "price": 50, "growth": 1.38},
-	{"id": "income", "name": "Доход", "icon": "coin", "max": 10, "price": 60, "growth": 1.38},
+	{"id": "squad", "name": "Crowd", "icon": "squad", "max": 10, "price": 40, "growth": 1.38},
+	{"id": "fire", "name": "Reach", "icon": "fire_rate", "max": 10, "price": 50, "growth": 1.38},
+	{"id": "damage", "name": "Heat", "icon": "damage", "max": 10, "price": 50, "growth": 1.38},
+	{"id": "income", "name": "Income", "icon": "coin", "max": 10, "price": 60, "growth": 1.38},
 ]
 
 
@@ -31,11 +32,11 @@ static func squad_bonus(level: int) -> int:
 	return 2 * level
 
 
-static func fire_mult(level: int) -> float:
-	return 1.0 + 0.06 * level
+static func reach_mult(level: int) -> float:
+	return 1.0 + 0.04 * level
 
 
-static func damage_mult(level: int) -> float:
+static func heat_mult(level: int) -> float:
 	return 1.0 + 0.08 * level
 
 
@@ -43,17 +44,17 @@ static func income_mult(level: int) -> float:
 	return 1.0 + 0.1 * level
 
 
-## Что даёт улучшение на этом уровне — для магазина.
+## Что даёт улучшение на этом уровне — для лавки.
 static func describe(item_id: String, level: int) -> String:
 	match item_id:
 		"squad":
-			return "+%d человек в начале" % squad_bonus(level)
+			return "+%d people at the start" % squad_bonus(level)
 		"fire":
-			return "+%d%% скорострельности" % roundi((fire_mult(level) - 1.0) * 100.0)
+			return "+%d%% beam reach" % roundi((reach_mult(level) - 1.0) * 100.0)
 		"damage":
-			return "+%d%% урона" % roundi((damage_mult(level) - 1.0) * 100.0)
+			return "+%d%% beam heat" % roundi((heat_mult(level) - 1.0) * 100.0)
 		"income":
-			return "+%d%% свечей" % roundi((income_mult(level) - 1.0) * 100.0)
+			return "+%d%% candles" % roundi((income_mult(level) - 1.0) * 100.0)
 	return ""
 
 

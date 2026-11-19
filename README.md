@@ -1,89 +1,86 @@
-# Last Fire (Последний огонь)
+# Lamplighters (working title)
 
-A night town overrun by rats. The last townsfolk walk the cobbled road with torches and lanterns, led by the lantern-keeper. They throw fire on their own; you drag the crowd left and right. Warm light is yours, cold dark belongs to the rats: the bigger the crowd, the wider its light, and rats slow down inside it.
+A night town overrun by rats. The last townsfolk haul a lantern cart down the cobbled road, and its beam is their only weapon: every rat it lights catches fire. You drag the crowd left and right to steer the cart and its beam. The more people pull the cart, the hotter and longer the beam.
 
-Two endless modes, a shop between runs, no ads. "Last Fire" is the working title; the theme's own twist is still to come.
+Two endless modes, a shop between runs, no ads. "Lamplighters" is a working title.
 
 > This is the `experiment/full-game` branch: a complete version built end to end as an experiment. The `main` branch holds the step-by-step prototype.
 
 <p>
-  <img src="docs/screenshots/menu.png" width="190" alt="Menu">
-  <img src="docs/screenshots/lanes.png" width="190" alt="Three lanes">
-  <img src="docs/screenshots/road.png" width="190" alt="One road">
-  <img src="docs/screenshots/shop.png" width="190" alt="Shop">
-  <img src="docs/screenshots/results.png" width="190" alt="Results">
+  <img src="docs/screenshots/menu.png" width="160" alt="Menu">
+  <img src="docs/screenshots/road.png" width="160" alt="One road">
+  <img src="docs/screenshots/lanes.png" width="160" alt="Three lanes">
+  <img src="docs/screenshots/burning.png" width="160" alt="Rats burning in the beam">
+  <img src="docs/screenshots/boss.png" width="160" alt="The Rat King">
+  <img src="docs/screenshots/shop.png" width="160" alt="Shop">
 </p>
 
-## The look
+## How it plays
 
-- **Palette** from the UI kit: night `#1a2b48`, black `#120f14`, teal `#2d818e`, ash `#69717d`, orange `#eb6113`, gold `#fda819`, candle `#ffdc71`, rust `#a23b29`.
-- **Night:** moonlit sky, a gothic skyline with a bell tower, teal fog. Far away you only see the rats' yellow eyes — they glow through the fog.
-- **Warm light:** a light over the crowd that grows with it; every torch and lantern flickers.
-- **Lamps along the road are lit up to your record.** Past it they are dark, and your crowd lights each one as it walks by. Where your best run ended there are two braziers and a fallen lantern.
-- **The town:** cobblestones, stone walls with lanterns between the lanes, half-timbered houses with lit windows, ruins with a candle inside, dead trees, small graveyards behind iron fences.
-- Everything is low-poly and faceted, built from primitives in code. No textures except SVG interface art.
-
-## Principles
-
-- **No ads, no tracking, no third-party SDKs.** No cookie banner, nothing to consent to.
-- **No paywalls and no walls.** Coins are earned only by playing, and the next level of any shop upgrade costs about one to three runs. Upgrades help, but enemies grow exponentially, so skill still decides how far you get.
-- **If you lose, it is because of how you played.** It is hard on purpose: danger starts in the first minute, and without upgrades even a good run lasts two to three minutes.
-- **Easy to start, hard to master.**
-- **Inspired, not copied.** The gothic mood owes something to Darkest Dungeon, but nothing is taken from it: story, characters and art are our own.
+- **The cart is in the middle of the crowd.** Two townsfolk pull it by the shafts, the rest walk around it. New people join at the back.
+- **The beam is the weapon.** It lies on the road in front of the crowd: narrow at the cart, opening to its full width further out. Everything inside it burns at the same time. Heat fades towards the far end, like real light.
+- **Rats fear the light:** inside the beam they slow down (chargers don't care, the king barely does).
+- **The crowd powers the lantern.** Heat grows with the square root of the crowd, reach and width grow a little too. Upgrades add **Heat**, **Reach** and **Width**, and you can see them on the road: the beam gets longer, wider and whiter.
+- **Rats come in hordes**, hundreds at a time. Far away in the dark you only see their eyes.
 
 ## Modes
+
+### One road
+
+- Rats and rows of stained-glass doors come across the whole road.
+- A row has two or three doors side by side, with no gaps. **Each part of the crowd gets what its own door gives:** +N, ×2 (up to a cap), −N, ÷2 (up to a cap), or a lantern upgrade.
+- **The beam passes through doors** and always helps: a lit good door gets wider and its number grows (up to +60%); a lit bad door gets narrower and weaker (down to 30%). Lighting a door costs beam time you are not spending on rats.
+- **Upgrade doors (Heat, Width, Reach) start locked.** Burn the lock off, then lead at least half the crowd through.
+- A row comes about every 12 seconds. After each Rat King the next row is a reward: ×2 and a big +N, no bad doors.
 
 ### Three lanes
 
 | Lane | What comes | What you do |
 |---|---|---|
-| Left (cool stones) | Chapels with a stained-glass number. They start negative. | Shoot the glass to raise its number up to its max, then walk through to add people. |
-| Middle | Rats | Don't let them through: each one that reaches the crowd takes people. |
-| Right (warm stones) | Chests with the reward shown on top | Break the chest, then step in to collect: fire rate, damage, spread or reinforcements. |
+| Left | Chapels with a stained-glass number. They start negative. | Light the glass to raise its number, then walk through to add people. |
+| Middle | Rats | Burn them before they reach the crowd: each one that does takes people. |
+| Right | Chests with a lantern upgrade shown on top | Burn the chest open, then step in to collect Heat, Reach or more people. |
 
-Chapels and chests cost firepower: each one takes at least a second (chapel) or three seconds (chest) of your whole crowd's fire, and chests get pricier with every upgrade you own. You can't take everything.
-
-### One road
-
-- No walls: rats and rows of stained-glass doors come across the whole road.
-- A row has two or three doors side by side, with no gaps. **Each part of the crowd gets what its own door gives**: +N, ×2, −N or ÷2. A wide crowd splits between doors.
-- **Shooting a door always helps you**: a good door gets wider, a bad one narrower. A door that can't change any more lets your fire through, so rats can't hide behind it.
-- **Rats don't come right behind a row of doors**: the crowd gets a moment to regroup.
-- **Weapon-upgrade doors start locked**, with a number on them like a chest. Shoot the lock off, then lead at least half the crowd through.
-- **×2 is the Rat King's reward.** After each king, the next row has ×2 and +N and no bad doors. The ×2 has a cap written on it, so the crowd can't outgrow the rats for good.
-
-## The crowd
-
-- Townsfolk of five kinds: a hood and a torch, a wide hat and a lantern, a cap and a crossbow, a tricorn and a musket, bare-headed with a pitchfork. Coats and hats come from a palette. In front walks the lantern-keeper in a rust cloak, holding his lantern high.
-- People stand in a loose heap, not in ranks: each one keeps its place in a sunflower spiral and follows it on a spring with its own stiffness, so the crowd stretches and jostles when it moves.
-- Up to 180 people are drawn in three lanes and 360 on the road; beyond that each one stands for several. The camera pulls back as the crowd grows.
-- The whole crowd is one `MultiMesh` of one merged model that contains all five kinds; the shader hides the parts of the other kinds and paints the clothes. Running, swaying and flickering flames run on the GPU; the CPU only moves the points.
-- Fire comes from the whole crowd, up to 240 sparks a second; beyond that each spark carries more damage.
-- **Light:** the radius grows from 4.6 m to 13 m with the square root of the crowd. Inside it rats move at 60–85% speed (chargers don't care).
+The walls are low, so the beam shines over them. Standing at a wall you can burn rats and light a chapel at the same time, but only half and half.
 
 ## Rats and waves
 
-- **Normal; fast** (thin, zigzags); **fat** (pops into three); **jumper** (creeps low, then leaps); **charger** (slow, then rushes when close, glowing with rage); **cultist** (a hooded rat with a cold-fire staff that drops fast rats as it walks); and the **Rat King** — a heap of rats with tangled tails and a crown — at the end of every third wave.
-- Rats run with moving legs and wiggling tails; their eyes glow and are not hidden by fog. Burned rats leave ash, sparks and a scorch mark.
-- Waves have names. The first nine come in a fixed order so new rats arrive one at a time: Mixed, Swarm, Lines, Chargers, Fat, Jumpers, Pincer, Cultists, Wall. After that they are shuffled.
-- Rats get 62% tougher every wave (75% on the road) and 5% faster; the road itself speeds up 3% a wave.
-- The king's health scales with your firepower. A king that gets through takes people by the health it has left, so it usually ends the run.
+- **Normal; fast** (small, zigzags); **fat** (pops into three); **jumper** (creeps, then leaps); **charger** (rushes when close, red-hot, fearless); **brood mother** (big, drops fast rats as she walks); and the **Rat King**, a giant rat, at the end of every third wave.
+- Burning rats char, catch fire and throw sparks; a burned rat flares, leaves ash and a glowing scorch mark on the stones.
+- Waves have names. The first nine come in a fixed order so new rats arrive one at a time: Mixed, Swarm, Lines, Rams, Fat ones, Jumpers, Pincers, Brood, The wall. Then they are shuffled.
+- Hordes grow every wave; rats get 37% tougher and 4% faster per wave. Lines start narrow and widen with the waves. Special rats stay few: each is dangerous on its own.
+- A rat that gets through takes people by the health it has left (at least one).
+
+## The look
+
+- **Models made with [Tripo](https://www.tripo3d.ai)** from our concept art, in one painted, inked, dark gothic style: the lantern cart, a townswoman, an old man and a rat. They were reduced for phones (cart 6k triangles, people 1.6–1.7k, rat 900) with the tools in `tools/models/`.
+- **Night:** a dark moonlit town, fog, houses with lit windows, dead trees, graveyards. Most of the light comes from the lantern.
+- **The beam lights the stones themselves:** the road, ground and wall shaders read the beam's shape from global shader parameters, so lit cobblestones look lit, not painted over. A spotlight lights the rats, doors and people in the beam.
+- **Lamps along the road are lit up to your record.** Past it they are dark, and your crowd lights each one as it walks by. Braziers and a fallen lantern mark where your best run ended.
 
 ## Progression
 
 - **Candles** are the currency: 1 per 10 m and 15 per Rat King, plus 10% per Income level.
-- **The shop:** Crowd (+2 people at the start per level), Fire rate (+6%), Damage (+8%), Income (+10%). Ten levels each; prices grow by about 38% a level.
-- **Records** are kept per mode. The lamps along the road show how far your record reaches, and braziers mark the spot.
+- **The shop:** Crowd (+2 people at the start per level), Reach (+4%), Heat (+8%), Income (+10%). Ten levels each; prices grow by about 38% a level.
+- **Records** are kept per mode.
+
+## Principles
+
+- **No ads, no tracking, no third-party SDKs.** No cookie banner, nothing to consent to.
+- **No paywalls and no walls.** Candles are earned only by playing, and the next level of any shop upgrade costs about one to three runs.
+- **If you lose, it is because of how you played.** Difficulty should build up over minutes, not hit a wall.
+- **Inspired, not copied.** The gothic mood owes something to Darkest Dungeon, but nothing is taken from it.
 
 ## Tech
 
-- Godot 4.7.2 (standard build), GDScript, Mobile renderer, portrait, one finger
-- Every 3D model is assembled in code from primitives by `MeshKit` into one mesh with vertex colors; UV carries tags (variant, glow, flame), so one shader can hide parts, light windows and flicker flames
-- Faceted look: the shaders take the face normal from screen-space derivatives
-- The cobblestones, ground and wall masonry are procedural shaders (Voronoi stones) that scroll with the distance travelled
-- Crowd, sparks, rats and particles are rendered with `MultiMesh`; hits use a grid of narrow strips along the road
-- UI is built in code from SVG art (chamfered buttons, panels, tiles, banner, boss bar) as nine-slice styles; the HUD respects the notch
-- Sounds and music are synthesized by a script — no samples
+- Godot 4.7.2 (standard build), GDScript, **Mobile renderer**, portrait, one finger
+- Crowd: two `MultiMesh`es (townswoman, old man) with a shared shader: texture × per-person tint, walking bob, the haulers lean forward. The CPU only moves points on springs.
+- Rats: one `MultiMesh` for bodies (up to 900), one for glowing eyes (they ignore fog), one for flames (camera-facing billboards with a procedural fire shader). Kinds differ by size and tint.
+- Beam: gameplay shape and damage in `beam.gd`; the same shape in a GLSL snippet shared by the road, ground and wall shaders via global uniforms (`[shader_globals]` in `project.godot`).
+- Particles (sparks, ash, flares) and scorch marks are scripted and drawn with `MultiMesh`.
+- Performance: with ~880 rats and 200 people the game logic takes about 2.5 ms per frame on a desktop CPU.
+- UI is built in code from temporary SVG art; it will be redrawn later.
+- Screenshots and lighting are checked in the real Mobile renderer (Vulkan, software rasterizer), not the compatibility renderer.
 
 ## Project structure
 
@@ -91,24 +88,27 @@ Chapels and chests cost firepower: each one takes at least a second (chapel) or 
 scenes/main.tscn          main scene: night sky, fog, moonlight, camera
 data/balance.tres         balance numbers for three lanes, editable in the Inspector
 data/balance_road.tres    balance numbers for the one-road mode
-scripts/game.gd           modes, states, waves, events, coins, wiring between systems
+scripts/game.gd           modes, states, waves and hordes, events, candles, wiring between systems
 scripts/balance.gd        balance resource definition
-scripts/meta.gd           coins and the shop between runs
+scripts/meta.gd           candles and the shop between runs
 scripts/geo.gd            road geometry for both modes
 scripts/style.gd          palette, fonts, shared materials (stained glass, light pools)
 scripts/save_data.gd      records per mode, candles, shop levels, settings (user://save.cfg)
-scripts/world/mesh_kit.gd builds models from primitives; the shared faceted shader
-scripts/world/squad.gd    the crowd: townsfolk, leader, light, formation, firing, upgrades
-scripts/world/bullets.gd  fire sparks and hits
-scripts/world/enemies.gd  rats, cultist, Rat King: spawning, fear of light, splitting, rendering
-scripts/world/lanes.gd    chapels and upgrade chests (three lanes)
+scripts/world/models.gd   loads the Tripo models; shaders for people, rats, eyes, flames, cart
+scripts/world/squad.gd    the crowd and the cart: formation, haulers, beam strength, upgrades
+scripts/world/beam.gd     the lantern beam: shape, heat, door charging, lighting
+scripts/world/enemies.gd  rats and the Rat King: hordes, fear of light, burning, rendering
 scripts/world/doors.gd    rows of stained-glass doors (one road)
+scripts/world/lanes.gd    chapels and upgrade chests (three lanes)
 scripts/world/scenery.gd  road, walls, lamps to the record, houses, trees, graves, skyline, moon
-scripts/world/effects.gd  ash, sparks, scorch marks, floating text, camera shake
+scripts/world/effects.gd  sparks, ash, flares, scorch marks, floating text, camera shake
+scripts/world/mesh_kit.gd builds scenery props from primitives
 scripts/audio/sound.gd    sound effects and music with a muffled menu mix
-scripts/ui/game_ui.gd     menu, mode switch, shop, HUD, pause, results, hints
+scripts/ui/game_ui.gd     menu, mode switch, shop, HUD, pause, results, hints, vignette
 tools/balance_bot.gd      headless balance bot
 tools/gen_audio.py        sound and music generator
+tools/models/             scripts that prepare Tripo models for the phone
+assets/models/            the four models (GLB)
 assets/                   fonts, SVG icons and interface art, generated sounds
 icon.png                  app icon (1024×1024)
 ```
@@ -120,27 +120,40 @@ icon.png                  app icon (1024×1024)
 3. On a computer: drag with the mouse or use the arrow keys; Esc pauses, Space starts.
 4. On iPhone: Project → Export → iOS → Export Project, open the Xcode project, Run.
 
+## Preparing a new model
+
+Tripo exports heavy models (around 260k triangles) with UV seams that stop a normal simplifier. `tools/models/bake.py` welds the seams, simplifies, unwraps new UVs and bakes the colours from the heavy model into a new texture; `fix_normals.py` adds smooth normals (Godot needs them for lighting):
+
+```
+python3 tools/models/bake.py rat_tripo.glb rat.glb 900 512
+python3 tools/models/fix_normals.py rat.glb rat.glb
+```
+
+For models that are already light, `reduce.py in.glb out.glb 1600` simplifies and keeps the original UVs. Needs `trimesh`, `meshoptimizer`, `xatlas`, `scipy`, `Pillow`.
+
 ## Balance bot
 
 `tools/balance_bot.gd` plays the game faster than real time and reports how long each play style survives:
 
 ```
-godot --headless --fixed-fps 30 --path . --script tools/balance_bot.gd -- idle,fighter,smart,human 8
-godot --headless --fixed-fps 30 --path . --script tools/balance_bot.gd -- smart,human 8 mode=road meta=5
+godot --headless --fixed-fps 30 --path . --script tools/balance_bot.gd -- idle,fighter,human,smart 6
+godot --headless --fixed-fps 30 --path . --script tools/balance_bot.gd -- human,smart 6 mode=road meta=5
 ```
 
-`mode=road` picks the one-road mode, `meta=N` sets every shop upgrade to level N, and any balance number can be overridden: `enemy_hp_growth=1.5`.
+`mode=road` picks the one-road mode, `meta=N` sets every shop upgrade to level N, and any balance number can be overridden: `enemy_hp_growth=1.4`.
 
-Median life, 8 runs each:
+Median life, 6 runs each (19.11.2026):
 
 | Style | What it does | 3 lanes, shop 0 / 5 / 10 | Road, shop 0 / 5 / 10 |
 |---|---|---|---|
-| idle | stands in the middle | 26 / 50 / 58 s | 55 / 60 / 80 s |
-| fighter | only shoots the nearest rat | 55 / 115 / 117 s | 102 / 213 / 251 s |
-| human | plays like smart, with a 0.3 s reaction, a slower finger and aim error | 56 / 187 / 233 s | 123 / 216 / 248 s |
-| smart | fights, grows, powers up, picks the best door; instant reactions | 152 / 237 / 253 s | 159 / 220 / 270 s |
+| idle | stands in the middle | 107 / 218 / 283 s | 180 / 207 / 257 s |
+| fighter | only steers the beam at the nearest horde | 107 / 233 / 288 s | 218 / 344 / 374 s |
+| human | plays like smart, with a 0.3 s reaction, a slower finger and aim error | 40 / 379 / 423 s | 286 / 310 / 374 s |
+| smart | burns, grows, powers up, picks the best door; instant reactions | 335 / 423 / 445 s | 226 / 331 / 377 s |
 
-`trace` mode prints a single run wave by wave — crowd size, firepower, pressure (rat health arriving per second of full fire), people lost, upgrades and where the fire went:
+Losses now build up over the last two minutes of a run instead of hitting a wall in one wave. Known weak spots: on the road a player who never moves still lives about three minutes (the beam lights the door in front of them), and in three lanes the `human` bot dies early at shop 0 because it chases chapels with a slow reaction (the `smart` bot, doing the same with instant reactions, lives over five minutes).
+
+`trace` prints a single run wave by wave: crowd, heat, reach, width, pressure, rats burned, people lost by rat kind, upgrades:
 
 ```
 godot --headless --fixed-fps 30 --path . --script tools/balance_bot.gd -- trace human 1001 mode=road
@@ -148,7 +161,7 @@ godot --headless --fixed-fps 30 --path . --script tools/balance_bot.gd -- trace 
 
 ## Sound
 
-All sounds and the music loop are generated by `tools/gen_audio.py` (numpy + scipy + ffmpeg): fire-spark shots, rat squeaks, a lamp catching fire, and a gothic loop in D minor (pulsing bass, choir-like pad, bell melody).
+All sounds and the music loop are generated by `tools/gen_audio.py` (numpy + scipy + ffmpeg): rats sizzling in the beam, squeaks, a lamp catching fire, and a gothic loop in D minor.
 
 ```
 python3 tools/gen_audio.py
@@ -156,6 +169,7 @@ python3 tools/gen_audio.py
 
 ## Credits and licences
 
-- Code, icons, interface art, sounds and music: made for this project.
-- App icon and concept art: generated for this project from our own prompts, then cleaned up for iOS.
+- **3D models:** made with [Tripo](https://www.tripo3d.ai) from our concept art (free models, CC BY 4.0), then reduced for phones. The menu shows "3D models made with Tripo".
+- Code, interface art, sounds and music: made for this project.
+- App icon and concept art: generated for this project from our own prompts.
 - Fonts: [Russo One](https://fonts.google.com/specimen/Russo+One) by Jovanny Lemonad and [Rubik](https://fonts.google.com/specimen/Rubik) by the Rubik Project Authors, both under the SIL Open Font License 1.1 (see `assets/fonts/`).

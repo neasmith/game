@@ -14,16 +14,16 @@ signal mode_selected(mode: int)
 signal purchase_requested(item_id: String)
 signal shop_opened
 
-## Картинки интерфейса (рисунки в стиле UI-кита «Последнего огня»).
-const UI := ["button_primary", "button_secondary", "button_dark", "panel", "tile", "tile_blue", "banner", "bar_frame", "rat_king"]
+## Картинки интерфейса (временные, до рисованного интерфейса).
+const UI := ["button_primary", "button_secondary", "button_dark", "panel", "tile", "tile_blue", "bar_frame", "rat_king"]
 const ICONS := [
 	"fire_rate", "damage", "spread", "squad", "rat", "crown", "coin",
 	"pause", "sound_on", "sound_off", "vibration_on", "vibration_off",
 ]
-const MODE_TITLES := ["ТРИ ПОЛОСЫ", "ОДНА ПОЛОСА"]
+const MODE_TITLES := ["THREE LANES", "ONE ROAD"]
 const MODE_HINTS := [
-	"Слева часовни, справа сундуки, в центре крысы",
-	"Крысы и двери по всей дороге. Толпа делится",
+	"Chapels on the left, chests on the right, rats in the middle",
+	"Rats and doors across the whole road. The crowd splits",
 ]
 ## Тёмно-коричневый для надписей на пергаменте.
 const INK := Color("2b1a12")
@@ -86,6 +86,7 @@ func setup() -> void:
 	for ui_name in UI:
 		_ui[ui_name] = load("res://assets/ui/%s.svg" % ui_name)
 	_compute_safe_area()
+	_build_vignette()
 	hud = _build_hud()
 	menu = _build_menu()
 	pause_menu = _build_pause()
@@ -107,6 +108,30 @@ func _process(delta: float) -> void:
 
 
 # ---------- общее ----------
+
+## Затемнение по краям экрана: ночь сгущается вокруг луча. Лежит под интерфейсом.
+func _build_vignette() -> void:
+	var layer_node := CanvasLayer.new()
+	layer_node.layer = 1
+	add_child(layer_node)
+	var gradient := Gradient.new()
+	gradient.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
+	gradient.colors = PackedColorArray([Color(0, 0, 0, 0), Color(0.01, 0.01, 0.02, 0.18), Color(0.01, 0.01, 0.02, 0.62)])
+	var texture := GradientTexture2D.new()
+	texture.gradient = gradient
+	texture.fill = GradientTexture2D.FILL_RADIAL
+	texture.fill_from = Vector2(0.5, 0.55)
+	texture.fill_to = Vector2(1.08, 1.12)
+	texture.width = 256
+	texture.height = 256
+	var rect := TextureRect.new()
+	rect.texture = texture
+	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	rect.stretch_mode = TextureRect.STRETCH_SCALE
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer_node.add_child(rect)
+
 
 func _compute_safe_area() -> void:
 	if not OS.has_feature("mobile"):
@@ -294,7 +319,7 @@ func _build_hud() -> Control:
 	corner.add_theme_constant_override("separation", 2)
 	corner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(corner)
-	_distance = _label("0 м", 96)
+	_distance = _label("0 m", 96)
 	corner.add_child(_distance)
 	_best = _label("", 40, false, Style.CANDLE, 8)
 	corner.add_child(_best)
@@ -335,7 +360,7 @@ func _build_hud() -> Control:
 	_boss_box.offset_top = 330 + _safe_top
 	_boss_box.offset_bottom = 330 + _safe_top + 190
 	_boss_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var boss_title := _label("КРЫСИНЫЙ КОРОЛЬ", 48, true, Style.BAD)
+	var boss_title := _label("THE RAT KING", 48, true, Style.BAD)
 	boss_title.position = Vector2(150, 0)
 	boss_title.size = Vector2(630, 60)
 	boss_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -400,17 +425,22 @@ func set_distance(meters: int) -> void:
 	if meters == _shown_distance:
 		return
 	_shown_distance = meters
-	_distance.text = "%d м" % meters
+	_distance.text = "%d m" % meters
 
 
 func set_best(meters: int) -> void:
-	_best.text = ("Рекорд %d м" % meters) if meters > 0 else ""
+	_best.text = ("Best %d m" % meters) if meters > 0 else ""
 
 
 func set_upgrades(levels: Array) -> void:
 	for i in levels.size():
 		_upgrade_labels[i].text = str(levels[i])
 		_upgrade_items[i].modulate.a = 1.0 if levels[i] > 0 else 0.4
+
+
+## Значки улучшений: дальность, жар, ширина. Ширины в «трёх полосах» нет.
+func set_width_available(on: bool) -> void:
+	_upgrade_items[2].visible = on
 
 
 func set_boss(visible_now: bool, ratio := 1.0) -> void:
@@ -485,37 +515,27 @@ func _build_menu() -> Control:
 	catcher.gui_input.connect(_on_menu_input)
 	root.add_child(catcher)
 
-	# Знамя с названием: пергамент, ленты и огонь в арке.
-	var banner := _picture("banner", Vector2(960, 451))
-	banner.anchor_left = 0.5
-	banner.anchor_right = 0.5
-	banner.offset_left = -480
-	banner.offset_right = 480
-	banner.offset_top = 70 + _safe_top
-	banner.offset_bottom = 70 + _safe_top + 451
-	root.add_child(banner)
+	# Название — пока простым текстом (рисованный интерфейс будет позже).
 	var title_box := VBoxContainer.new()
-	title_box.anchor_left = 0.5
-	title_box.anchor_right = 0.5
-	title_box.offset_left = -400
-	title_box.offset_right = 400
-	title_box.offset_top = 70 + _safe_top + 152
-	title_box.offset_bottom = 70 + _safe_top + 334
+	title_box.anchor_left = 0.0
+	title_box.anchor_right = 1.0
+	title_box.offset_top = 170 + _safe_top
+	title_box.offset_bottom = 170 + _safe_top + 220
 	title_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	title_box.add_theme_constant_override("separation", -30)
+	title_box.add_theme_constant_override("separation", 0)
 	title_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var title_top := _label("ПОСЛЕДНИЙ", 58, true, INK, 0)
-	title_top.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title_box.add_child(title_top)
-	var title := _label("ОГОНЬ", 110, true, Color("8f2a17"), 0)
+	var title := _label("LAMPLIGHTERS", 118, true, Style.CANDLE, 22)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title_box.add_child(title)
+	var tagline := _label("Haul the lantern. Burn the rats.", 46, false, Style.TEXT, 10)
+	tagline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title_box.add_child(tagline)
 	root.add_child(title_box)
 
 	root.add_child(_coin_box())
 
 	var tap_column := _center_column(0.4)
-	_tap_label = _label("Коснись, чтобы начать", 64)
+	_tap_label = _label("Tap to start", 64)
 	_tap_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tap_column.add_child(_tap_label)
 	root.add_child(tap_column)
@@ -552,13 +572,17 @@ func _build_menu() -> Control:
 	bottom.alignment = BoxContainer.ALIGNMENT_END
 	bottom.add_theme_constant_override("separation", 40)
 	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var shop_button := _button("ЛАВКА", true)
+	var shop_button := _button("SHOP", true)
 	shop_button.icon = _icons["coin"]
 	shop_button.add_theme_constant_override("icon_max_width", 80)
 	shop_button.add_theme_constant_override("h_separation", 20)
 	shop_button.pressed.connect(open_shop)
 	bottom.add_child(_centered(shop_button))
 	bottom.add_child(_toggle_row())
+	# Модели сделаны в Tripo (бесплатные модели — по лицензии CC BY 4.0, нужна подпись).
+	var credit := _label("3D models made with Tripo", 28, false, Style.MUTED, 0)
+	credit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bottom.add_child(credit)
 	root.add_child(bottom)
 
 	_shop = _build_shop()
@@ -615,7 +639,7 @@ func _build_shop() -> Control:
 	column.custom_minimum_size = Vector2(900, 0)
 	_shop_panel.add_child(column)
 
-	var title := _label("ЛАВКА", 92, true, Style.CANDLE)
+	var title := _label("SHOP", 92, true, Style.CANDLE)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(title)
 	var coins := HBoxContainer.new()
@@ -659,12 +683,12 @@ func _build_shop() -> Control:
 		column.add_child(row)
 		_shop_rows[item_id] = {"level": level_label, "effect": effect_label, "buy": buy}
 
-	var note := _label("Улучшения остаются навсегда. Свечи дают за каждый забег: за метры и за королей.", 34, false, Style.MUTED, 0)
+	var note := _label("Upgrades stay forever. Every run earns candles: for meters and for kings.", 34, false, Style.MUTED, 0)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	note.custom_minimum_size = Vector2(880, 0)
 	column.add_child(note)
-	var close := _button("Назад", false)
+	var close := _button("Back", false)
 	close.pressed.connect(close_shop)
 	column.add_child(_centered(close))
 	return root
@@ -692,13 +716,13 @@ func refresh_shop(info: Dictionary) -> void:
 		var level := save.level(item.id)
 		var maxed := level >= int(item.max)
 		if level > 0:
-			row.level.text = "Уровень %d из %d: %s" % [level, item.max, Meta.describe(item.id, level)]
+			row.level.text = "Level %d of %d: %s" % [level, item.max, Meta.describe(item.id, level)]
 		else:
-			row.level.text = "Уровень 0 из %d" % item.max
-		row.effect.text = "Всё куплено" if maxed else "Дальше: %s" % Meta.describe(item.id, level + 1)
+			row.level.text = "Level 0 of %d" % item.max
+		row.effect.text = "Maxed out" if maxed else "Next: %s" % Meta.describe(item.id, level + 1)
 		var buy: Button = row.buy
 		if maxed:
-			buy.text = "МАКС"
+			buy.text = "MAX"
 			buy.icon = null
 			buy.disabled = true
 		else:
@@ -717,17 +741,17 @@ func _build_pause() -> Control:
 	var column := _center_column(0.4, 30)
 	column.offset_top = -420
 	column.offset_bottom = 420
-	var title := _label("ПАУЗА", 120, true, Style.CANDLE)
+	var title := _label("PAUSED", 120, true, Style.CANDLE)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(title)
 	column.add_child(_spacer(30))
-	var resume := _button("Продолжить", true)
+	var resume := _button("Resume", true)
 	resume.pressed.connect(func(): resume_requested.emit())
 	column.add_child(_centered(resume))
-	var restart := _button("Заново", false)
+	var restart := _button("Restart", false)
 	restart.pressed.connect(func(): restart_requested.emit())
 	column.add_child(_centered(restart))
-	var to_menu := _button("В меню", false)
+	var to_menu := _button("Menu", false)
 	to_menu.pressed.connect(func(): menu_requested.emit())
 	column.add_child(_centered(to_menu))
 	column.add_child(_spacer(30))
@@ -771,10 +795,10 @@ func _build_over() -> Control:
 	column.custom_minimum_size = Vector2(820, 0)
 	_over_panel.add_child(column)
 
-	_over_title = _label("ОГОНЬ ПОГАС", 76)
+	_over_title = _label("THE LIGHT IS OUT", 76)
 	_over_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(_over_title)
-	_over_distance = _label("0 м", 150, true, Style.TEXT, 26)
+	_over_distance = _label("0 m", 150, true, Style.TEXT, 26)
 	_over_distance.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(_over_distance)
 	_over_best = _label("", 44, false, Style.MUTED, 0)
@@ -808,10 +832,10 @@ func _build_over() -> Control:
 
 	var buttons := VBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 22)
-	var again := _button("Ещё раз", true)
+	var again := _button("Again", true)
 	again.pressed.connect(func(): restart_requested.emit())
 	buttons.add_child(_centered(again))
-	var to_menu := _button("В меню", false)
+	var to_menu := _button("Menu", false)
 	to_menu.pressed.connect(func(): menu_requested.emit())
 	buttons.add_child(_centered(to_menu))
 	column.add_child(buttons)
@@ -825,7 +849,7 @@ func _build_over() -> Control:
 func show_menu(info: Dictionary) -> void:
 	var best: int = info.best
 	var current: int = info.mode
-	_menu_best.text = ("Рекорд: %d м" % best) if best > 0 else ""
+	_menu_best.text = ("Best: %d m" % best) if best > 0 else ""
 	_mode_hint.text = MODE_HINTS[current]
 	for i in _mode_buttons.size():
 		_button_styles(_mode_buttons[i], "button_primary" if i == current else "button_secondary")
@@ -865,15 +889,15 @@ func show_game_over(data: Dictionary) -> void:
 	hide_hint()
 	set_boss(false)
 	var record: bool = data.record
-	_over_title.text = "НОВЫЙ РЕКОРД!" if record else "ОГОНЬ ПОГАС"
+	_over_title.text = "NEW RECORD!" if record else "THE LIGHT IS OUT"
 	_over_title.label_settings.font_color = Style.GOLD if record else Style.BAD
-	_over_distance.text = "%d м" % data.distance
-	_over_best.text = "" if record else "Рекорд: %d м" % data.best
+	_over_distance.text = "%d m" % data.distance
+	_over_best.text = "" if record else "Best: %d m" % data.best
 	_over_coins.text = "+%d" % data.coins
-	_over_stats[0].text = "Крыс: %d" % data.kills
-	_over_stats[1].text = "Королей: %d" % data.bosses
-	_over_stats[2].text = "Толпа до %d" % data.max_squad
-	_over_stats[3].text = "Улучшений: %d" % data.upgrades
+	_over_stats[0].text = "Rats: %d" % data.kills
+	_over_stats[1].text = "Kings: %d" % data.bosses
+	_over_stats[2].text = "Crowd up to %d" % data.max_squad
+	_over_stats[3].text = "Upgrades: %d" % data.upgrades
 	over_menu.visible = true
 	over_menu.modulate.a = 0.0
 	_over_panel.pivot_offset = _over_panel.size * 0.5

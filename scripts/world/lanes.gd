@@ -2,14 +2,16 @@ class_name Lanes
 extends Node3D
 ## Боковые полосы.
 ## Только для режима «три полосы».
-##   Слева — панели роста: начинаются с минуса, попадания поднимают число до
-##   максимума панели. Срабатывают, если центр отряда в левой полосе, когда панель доезжает.
-##   Справа — ящики с улучшениями: что внутри, видно заранее. Разбитый ящик
+##   Слева — панели роста: начинаются с минуса, луч поднимает число до
+##   максимума панели. Срабатывают, если центр толпы в левой полосе, когда панель доезжает.
+##   Справа — ящики с улучшениями: что внутри, видно заранее. Прожжённый ящик
 ##   оставляет жетон, его надо забрать, стоя в правой полосе.
+## Луч светит только в той полосе, где повозка: пока качаешь панель или жжёшь
+## ящик, крысы в середине идут без огня.
 
-enum Reward { FIRE_RATE, DAMAGE, SPREAD, REINFORCE }
+enum Reward { REACH, HEAT, WIDTH, REINFORCE }
 
-const REWARD_NAMES := ["СКОРОСТЬ", "УРОН", "РАЗБРОС", "ПОДМОГА"]
+const REWARD_NAMES := ["REACH", "HEAT", "WIDTH", "PEOPLE"]
 const REWARD_COLORS := [
 	Color("ff9a2e"),
 	Color("ff5a3a"),
@@ -133,8 +135,8 @@ func reset() -> void:
 func spawn_gate(level: int, z := Geo.SPAWN_Z) -> void:
 	var g := Gate.new()
 	g.top = balance.gate_max_at(level)
-	g.value = -g.top * game.rng.randf_range(0.3, 0.7)
-	g.per_damage = (g.top - g.value) / balance.gate_cost_at(level, game.squad.dps())
+	g.value = -g.top * game.rng.randf_range(0.2, 0.5)
+	g.per_damage = (g.top - g.value) / balance.gate_cost_at(level, game.squad.heat())
 	g.node = Node3D.new()
 	g.node.position = Vector3(Geo.lane_center(Geo.LANE_LEFT), 0.0, z)
 	var frame := MeshInstance3D.new()
@@ -153,7 +155,7 @@ func spawn_gate(level: int, z := Geo.SPAWN_Z) -> void:
 	g.label.position = Vector3(0.0, 0.95, 0.1)
 	g.node.add_child(g.label)
 	g.max_label = Style.label3d(80, Style.CANDLE)
-	g.max_label.text = "МАКС"
+	g.max_label.text = "MAX"
 	g.max_label.position = Vector3(0.0, 2.8, 0.0)
 	g.node.add_child(g.max_label)
 
@@ -198,7 +200,7 @@ func _pump(g: Gate, damage: float) -> void:
 func spawn_crate(level: int, reward: int, z := Geo.SPAWN_Z) -> void:
 	var c := Crate.new()
 	c.reward = reward
-	c.max_hp = balance.crate_hp_at(level, game.squad.upgrade_levels(), game.squad.dps())
+	c.max_hp = balance.crate_hp_at(level, game.squad.upgrade_levels(), game.squad.heat())
 	c.hp = c.max_hp
 	c.node = Node3D.new()
 	c.node.position = Vector3(Geo.lane_center(Geo.LANE_RIGHT), 0.0, z)
@@ -266,22 +268,22 @@ func _break_crate(c: Crate) -> void:
 
 # ---------- попадания и движение ----------
 
-func hit_test(lane: int, _x: float, old_z: float, new_z: float, damage: float) -> bool:
-	if lane == Geo.LANE_LEFT:
-		for g in gates:
-			var gz: float = g.node.position.z
-			if new_z <= gz + GATE_DEPTH and old_z >= gz - GATE_DEPTH:
-				_pump(g, damage)
-				return true
-		return false
+## Луч качает панели и жжёт ящики в своей полосе.
+func apply_beam(beam: Beam, delta: float) -> void:
+	for g in gates:
+		var gz: float = g.node.position.z
+		var gx: float = g.node.position.x
+		var share := beam.share_on(gz, gx - GATE_WIDTH * 0.5, gx + GATE_WIDTH * 0.5)
+		if share > 0.0:
+			_pump(g, beam.heat * delta * share)
 	for c in crates:
 		if c.broken:
 			continue
 		var cz: float = c.node.position.z
-		if new_z <= cz + CRATE_DEPTH and old_z >= cz - CRATE_DEPTH:
-			_damage_crate(c, damage)
-			return true
-	return false
+		var cx: float = c.node.position.x
+		var share := beam.share_on(cz, cx - 0.7, cx + 0.7)
+		if share > 0.0:
+			_damage_crate(c, beam.heat * delta * share)
 
 
 func process(delta: float, speed: float, squad_x: float) -> void:

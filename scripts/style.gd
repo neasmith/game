@@ -26,7 +26,7 @@ const COLD := Color("6fd3dc")
 # ---------- мир ----------
 const FLAME := Color("ffb341")
 const FLAME_CORE := Color("ffe9a6")
-const LIGHT_WARM := Color(1.0, 0.6, 0.3)
+const LIGHT_WARM := Color(1.0, 0.72, 0.48)
 const STONE := Color(0.4, 0.4, 0.44)
 const STONE_DARK := Color(0.25, 0.25, 0.29)
 const WOOD := Color(0.33, 0.22, 0.15)

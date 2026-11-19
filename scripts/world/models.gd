@@ -1,0 +1,248 @@
+class_name Models
+extends RefCounted
+## Модели из GLB (сделаны в Tripo по концепт-артам, упрощены для телефона):
+## повозка с фонарём, горожанка, старик и крыса.
+##
+## Все модели одного размера (самая длинная сторона ≈ 1) и смотрят на +z.
+## Для толп и стай из GLB берётся только сетка и текстура, а рисует их
+## MultiMesh со своими шейдерами (движение и свечение считает видеокарта).
+
+const CART := "res://assets/models/cart.glb"
+const WOMAN := "res://assets/models/townswoman.glb"
+const OLDMAN := "res://assets/models/oldman.glb"
+const RAT := "res://assets/models/rat.glb"
+
+## Где у крысы глаза (в координатах модели) — для светящихся точек.
+const RAT_EYES := [Vector3(-0.036, 0.248, 0.398), Vector3(-0.111, 0.247, 0.397)]
+
+## Горожане: текстура × цвет экземпляра (одежда чуть разная), покачивание
+## при ходьбе и наклон вперёд у тех, кто тянет повозку (INSTANCE_CUSTOM.y).
+## Тёплая подсветка контура — от фонаря.
+const PEOPLE_SHADER := """
+shader_type spatial;
+render_mode cull_back;
+
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap;
+uniform float run_amount = 1.0;
+// Немного собственного света, чтобы рисованные текстуры читались в темноте.
+uniform float self_light = 0.2;
+
+varying vec3 v_tint;
+
+void vertex() {
+	float t = TIME * 10.0 + INSTANCE_CUSTOM.x;
+	float h = VERTEX.y;
+	VERTEX.y += run_amount * 0.035 * abs(sin(t));
+	VERTEX.x += run_amount * 0.025 * sin(t * 0.5) * h;
+	// Тянущие повозку наклоняются вперёд (к -z после поворота модели — к +z в модели).
+	VERTEX.z += INSTANCE_CUSTOM.y * 0.22 * h;
+	v_tint = COLOR.rgb;
+}
+
+void fragment() {
+	vec3 tex = texture(albedo_tex, UV).rgb;
+	ALBEDO = tex * v_tint;
+	ROUGHNESS = 0.92;
+	SPECULAR = 0.15;
+	RIM = 0.55;
+	RIM_TINT = 0.75;
+	EMISSION = tex * v_tint * self_light;
+}
+"""
+
+## Крысы. COLOR.rgb — окраска вида, INSTANCE_CUSTOM: x — фаза бега,
+## y — сила бега, z — жар (крыса в луче: тлеет и чернеет), w — вспышка.
+## Лапы и хвост двигает вершинный шейдер.
+const RAT_SHADER := """
+shader_type spatial;
+render_mode cull_back;
+
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap;
+
+varying vec3 v_tint;
+varying float v_burn;
+varying float v_flash;
+varying vec3 v_pos;
+
+float hash(vec3 p) {
+	return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+}
+
+void vertex() {
+	float t = TIME * 15.0 + INSTANCE_CUSTOM.x;
+	float run = INSTANCE_CUSTOM.y;
+	VERTEX.y += run * 0.03 * abs(sin(t));
+	float tail = clamp((-VERTEX.z - 0.2) * 3.0, 0.0, 1.0);
+	VERTEX.x += tail * sin(TIME * 9.0 + INSTANCE_CUSTOM.x + VERTEX.z * 6.0) * 0.07;
+	float leg = clamp((0.11 - VERTEX.y) * 12.0, 0.0, 1.0);
+	float side = VERTEX.x > -0.06 ? 1.0 : -1.0;
+	float front = VERTEX.z > 0.0 ? 1.0 : -1.0;
+	VERTEX.z += leg * run * 0.07 * sin(t + side * front * 1.5708);
+	v_tint = COLOR.rgb;
+	v_burn = INSTANCE_CUSTOM.z;
+	v_flash = INSTANCE_CUSTOM.w;
+	v_pos = VERTEX;
+}
+
+void fragment() {
+	vec3 tex = texture(albedo_tex, UV).rgb;
+	float burn = clamp(v_burn, 0.0, 1.0);
+	// Горит: шерсть чернеет и чуть светится снизу огнём (сами языки пламени — отдельно).
+	float flicker = 0.75 + 0.25 * sin(TIME * 23.0 + v_pos.x * 31.0 + v_pos.z * 17.0);
+	float low = 1.0 - smoothstep(0.05, 0.4, v_pos.y);
+	ALBEDO = tex * v_tint * (1.0 - 0.6 * burn);
+	ROUGHNESS = 0.85;
+	SPECULAR = 0.2;
+	RIM = 0.35;
+	RIM_TINT = 0.4;
+	EMISSION = vec3(1.0, 0.33, 0.07) * burn * flicker * (0.12 + 0.35 * low) + vec3(1.0, 0.3, 0.12) * v_flash * 1.4;
+}
+"""
+
+## Глаза: светятся сквозь туман — издалека в темноте видно только их.
+const EYE_SHADER := """
+shader_type spatial;
+render_mode unshaded, fog_disabled, shadows_disabled, cull_back;
+
+void vertex() {
+	float t = TIME * 15.0 + INSTANCE_CUSTOM.x;
+	VERTEX.y += INSTANCE_CUSTOM.y * 0.03 * abs(sin(t));
+}
+
+void fragment() {
+	ALBEDO = COLOR.rgb * 2.6;
+}
+"""
+
+## Языки пламени на горящих крысах: плоская картинка, всегда повёрнутая
+## к камере и стоящая вертикально. INSTANCE_CUSTOM.x — зерно, y — сила огня.
+const FLAME_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled, shadows_disabled;
+
+varying float v_seed;
+varying float v_power;
+
+float hash(vec2 p) {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+
+void vertex() {
+	vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), INV_VIEW_MATRIX[2].xyz));
+	vec3 fwd = normalize(cross(right, vec3(0.0, 1.0, 0.0)));
+	float sc = length(MODEL_MATRIX[0].xyz);
+	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(vec4(right * sc, 0.0), vec4(0.0, sc, 0.0, 0.0), vec4(fwd * sc, 0.0), MODEL_MATRIX[3]);
+	v_seed = INSTANCE_CUSTOM.x;
+	v_power = INSTANCE_CUSTOM.y;
+}
+
+void fragment() {
+	float y = 1.0 - UV.y;
+	float x = (UV.x - 0.5) * 2.0;
+	float t = TIME * 2.6 + v_seed;
+	float n = noise(vec2(x * 2.2 + v_seed, y * 3.0 - t * 2.4));
+	float n2 = noise(vec2(x * 5.0 - v_seed, y * 6.0 - t * 3.7));
+	float width = (1.0 - y) * (0.55 + 0.45 * n) * 0.95;
+	float body = 1.0 - smoothstep(width * 0.55, width, abs(x + (n2 - 0.5) * 0.25 * y));
+	float top = 1.0 - smoothstep(0.35, 0.95, y + (n - 0.5) * 0.5);
+	float shape = body * top * smoothstep(0.0, 0.08, y);
+	float core = smoothstep(0.45, 1.0, shape) * (1.0 - y);
+	vec3 col = mix(vec3(0.95, 0.2, 0.03), vec3(1.0, 0.82, 0.38), core);
+	ALBEDO = col * shape * v_power * 1.6;
+}
+"""
+
+## Повозка: текстура, тёплый отсвет снизу от фонаря.
+const CART_SHADER := """
+shader_type spatial;
+render_mode cull_back;
+
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap;
+
+void fragment() {
+	ALBEDO = texture(albedo_tex, UV).rgb;
+	ROUGHNESS = 0.8;
+	SPECULAR = 0.3;
+	RIM = 0.4;
+	RIM_TINT = 0.8;
+}
+"""
+
+static var _cache := {}
+
+
+## Сетка и текстура модели: {"mesh": Mesh, "texture": Texture2D}.
+static func load_model(path: String) -> Dictionary:
+	if _cache.has(path):
+		return _cache[path]
+	var root: Node = (load(path) as PackedScene).instantiate()
+	var result := {}
+	for node in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		result["mesh"] = mi.mesh
+		var mat := mi.get_active_material(0)
+		if mat is BaseMaterial3D:
+			result["texture"] = (mat as BaseMaterial3D).albedo_texture
+		break
+	root.free()
+	_cache[path] = result
+	return result
+
+
+static func shader_material(code: String, texture: Texture2D) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	var shader := Shader.new()
+	shader.code = code
+	mat.shader = shader
+	if texture != null:
+		mat.set_shader_parameter("albedo_tex", texture)
+	return mat
+
+
+## Копия сетки модели со своим материалом (для MultiMesh материал задаётся у сетки).
+## В копию добавляется белый цвет вершин: шейдеры красят модель цветом экземпляра,
+## а он умножается на цвет вершин.
+static func mesh_with(path: String, code: String) -> Mesh:
+	var model := load_model(path)
+	var src: Mesh = model["mesh"]
+	var arrays := src.surface_get_arrays(0)
+	if arrays[Mesh.ARRAY_COLOR] == null:
+		var colors := PackedColorArray()
+		colors.resize((arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size())
+		colors.fill(Color.WHITE)
+		arrays[Mesh.ARRAY_COLOR] = colors
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.surface_set_material(0, shader_material(code, model.get("texture")))
+	return mesh
+
+
+## Две светящиеся точки глаз крысы.
+static func rat_eyes_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.042
+	sphere.height = 0.084
+	sphere.radial_segments = 6
+	sphere.rings = 3
+	var arrays := sphere.get_mesh_arrays()
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	st.set_color(Color.WHITE)
+	for eye: Vector3 in RAT_EYES:
+		for i in indices:
+			st.add_vertex(verts[i] + eye)
+	var mesh := st.commit()
+	var mat := ShaderMaterial.new()
+	mat.shader = Shader.new()
+	mat.shader.code = EYE_SHADER
+	mesh.surface_set_material(0, mat)
+	return mesh

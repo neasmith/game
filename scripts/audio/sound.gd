@@ -2,20 +2,21 @@ class_name Sound
 extends Node
 ## Звук: короткие эффекты и музыка.
 ##
-## Частые звуки (выстрелы, накачка панели) ограничены по частоте и играют
+## Частые звуки (шипение луча, накачка панели) ограничены по частоте и играют
 ## на своих плеерах, чтобы не забивать остальные. Музыка идёт через шину
 ## Music с фильтром: в меню и на паузе она звучит приглушённо, «как из-за стены».
 ## Все звуки сгенерированы скриптом tools/gen_audio.py.
 
 const NAMES := [
-	"shot", "squeak", "ignite", "pump", "gate_good", "gate_bad", "crate_hit", "crate_break",
+	"sizzle", "squeak", "ignite", "pump", "gate_good", "gate_bad", "crate_hit", "crate_break",
 	"token", "loss", "boss_warn", "boss_die", "bomb", "tap", "game_over", "record", "wave",
 ]
 ## Звуки со своим плеером и минимальной паузой между повторами.
-const DEDICATED := {"shot": 0.075, "pump": 0.055, "crate_hit": 0.07}
-const MIN_GAP := {"squeak": 0.045, "loss": 0.08, "ignite": 0.2}
+const DEDICATED := {"sizzle": 0.22, "pump": 0.07, "crate_hit": 0.09}
+## Крыс горит много сразу: писк не чаще, чем раз в столько секунд.
+const MIN_GAP := {"squeak": 0.07, "loss": 0.08, "ignite": 0.2}
 const VOLUME := {
-	"shot": -16.0, "squeak": -8.0, "ignite": -6.0, "pump": -10.0, "crate_hit": -7.0, "crate_break": -3.0,
+	"sizzle": -9.0, "squeak": -10.0, "ignite": -6.0, "pump": -10.0, "crate_hit": -7.0, "crate_break": -3.0,
 	"gate_good": -3.0, "gate_bad": -3.0, "token": -2.0, "loss": -4.0, "tap": -6.0,
 	"boss_warn": -2.0, "boss_die": 0.0, "bomb": 0.0, "game_over": -2.0, "record": -1.0, "wave": -5.0,
 }

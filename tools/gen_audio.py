@@ -143,6 +143,18 @@ def sfx_shot():
     return finish(mix(fwip, tone), 0.7)
 
 
+def sfx_sizzle():
+    # Крысы горят в луче: шипение, как жир на сковороде, и треск угольков.
+    d = 0.32
+    t = t_axis(d)
+    hiss = bandpass(noise(d), 2500, 9000) * (0.55 + 0.45 * np.abs(np.sin(2 * np.pi * 23 * t))) * 0.5
+    crackle = np.zeros(len(t))
+    for at in rng.uniform(0.0, d - 0.02, 14):
+        place(crackle, highpass(noise(0.012), 3000) * env(0.012, decay=0.002) * rng.uniform(0.3, 1.0), at)
+    shape = np.minimum(1.0, t / 0.03) * np.minimum(1.0, (d - t) / 0.08)
+    return finish(mix(hiss, crackle) * shape, 0.7)
+
+
 def sfx_squeak():
     # Крыса: короткий писк и глухой «пых» огня.
     d = 0.22
@@ -414,10 +426,11 @@ def music():
 
 def main():
     effects = {
-        "shot": sfx_shot, "squeak": sfx_squeak, "ignite": sfx_ignite, "pump": sfx_pump, "gate_good": sfx_gate_good,
+        "squeak": sfx_squeak, "ignite": sfx_ignite, "pump": sfx_pump, "gate_good": sfx_gate_good,
         "gate_bad": sfx_gate_bad, "crate_hit": sfx_crate_hit, "crate_break": sfx_crate_break,
         "token": sfx_token, "loss": sfx_loss, "boss_warn": sfx_boss_warn, "boss_die": sfx_boss_die,
         "bomb": sfx_bomb, "tap": sfx_tap, "game_over": sfx_game_over, "record": sfx_record, "wave": sfx_wave,
+        "sizzle": sfx_sizzle,
     }
     for name, make in effects.items():
         save(name, make())

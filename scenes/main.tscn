@@ -5,11 +5,11 @@
 [ext_resource type="Resource" path="res://data/balance_road.tres" id="3_balance_road"]
 
 [sub_resource type="ProceduralSkyMaterial" id="sky_material"]
-sky_top_color = Color(0.03, 0.045, 0.08, 1)
-sky_horizon_color = Color(0.14, 0.27, 0.32, 1)
+sky_top_color = Color(0.015, 0.022, 0.04, 1)
+sky_horizon_color = Color(0.07, 0.13, 0.16, 1)
 sky_curve = 0.09
 ground_bottom_color = Color(0.03, 0.04, 0.05, 1)
-ground_horizon_color = Color(0.14, 0.27, 0.32, 1)
+ground_horizon_color = Color(0.07, 0.13, 0.16, 1)
 sun_angle_max = 1.0
 
 [sub_resource type="Sky" id="sky"]
@@ -20,22 +20,22 @@ background_mode = 2
 sky = SubResource("sky")
 ambient_light_source = 2
 ambient_light_color = Color(0.3, 0.38, 0.54, 1)
-ambient_light_energy = 0.4
+ambient_light_energy = 0.16
 tonemap_mode = 2
-tonemap_exposure = 1.0
+tonemap_exposure = 0.95
 glow_enabled = true
-glow_intensity = 0.75
+glow_intensity = 0.6
 glow_strength = 1.0
 glow_bloom = 0.0
 glow_hdr_threshold = 0.95
 fog_enabled = true
 fog_mode = 1
-fog_light_color = Color(0.05, 0.08, 0.105, 1)
+fog_light_color = Color(0.025, 0.04, 0.055, 1)
 fog_density = 1.0
 fog_sky_affect = 0.0
 fog_depth_curve = 1.4
-fog_depth_begin = 14.0
-fog_depth_end = 72.0
+fog_depth_begin = 10.0
+fog_depth_end = 62.0
 
 [node name="Main" type="Node3D"]
 script = ExtResource("1_game")
@@ -48,7 +48,7 @@ environment = SubResource("environment")
 [node name="Moon" type="DirectionalLight3D" parent="."]
 transform = Transform3D(-0.9084, -0.2298, 0.3496, 0, 0.8358, 0.5493, -0.4184, 0.499, -0.759, 0, 12, 0)
 light_color = Color(0.6, 0.74, 1, 1)
-light_energy = 0.38
+light_energy = 0.16
 shadow_enabled = true
 shadow_opacity = 0.7
 directional_shadow_max_distance = 45.0

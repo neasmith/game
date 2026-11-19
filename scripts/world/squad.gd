@@ -1,114 +1,68 @@
 class_name Squad
 extends Node3D
-## Отряд — живая толпа.
+## Толпа горожан с повозкой-фонарём.
 ##
-## Бойцы стоят кучей по «спирали подсолнуха»: каждый следующий встаёт чуть дальше
-## от центра, поэтому толпа растёт ровным кругом без строя и шеренг. Каждый боец
-## догоняет своё место на пружине со своей жёсткостью и чуть покачивается, поэтому
+## Повозка стоит в середине толпы, двое впереди тянут её за оглобли. Остальные
+## идут вокруг по «спирали подсолнуха», раздвинутой так, чтобы в середине
+## осталось место под повозку: каждый луч спирали отодвигается от центра на
+## край повозки, а площадь на человека остаётся прежней. Если толпа шире
+## предела, она сжимается с боков и вытягивается назад.
+##
+## Каждый человек догоняет своё место на пружине со своей жёсткостью, поэтому
 ## при движении толпа тянется и толкается, а не едет одним куском.
 ##
-## Это горожане с факелами, фонарями, арбалетами, мушкетами и вилами. Впереди
-## идёт фонарщик — лидер. Над толпой висит тёплый свет: чем больше людей, тем
-## шире круг, а крысы в свете замедляются (боятся огня).
+## Фонарь на повозке — оружие. Чем больше людей, тем жарче, длиннее и шире луч
+## (растёт медленнее числа людей). Улучшения прибавляют жар, длину и ширину.
 ##
-## Скорость: вся толпа — один MultiMesh из одной склеенной модели, в которой есть
-## все пять видов горожан; шейдер прячет чужие части и красит одежду из палитры.
-## Бег, покачивание и дрожь огня считает видеокарта, процессор двигает только
-## точки. Рисуется до max_visible людей; если толпа больше, каждый нарисованный
-## стоит за нескольких.
+## Люди — два MultiMesh (горожанка и старик) с моделями из Tripo. Бег и наклон
+## считает видеокарта, процессор двигает только точки.
 
 const GOLDEN_ANGLE := 2.39996323
-## Ёмкость буфера: больше этого не рисуется ни в одном режиме.
+## Ёмкость буфера каждой модели.
 const CAPACITY := 400
-## Поток выстрелов идёт как от стольких стрелков; урон остальных добавляется в их искры.
-const SHOOTERS := 40
-## Больше выстрелов в секунду не бывает: дальше растёт урон каждого.
-const MAX_SHOTS := 240.0
-const GUN_X := 0.1
-## Передний край толпы. Враги «доходят» на z = -0.25.
+## Передний край толпы. Крысы «доходят» на z = BREACH_Z.
 const FRONT_Z := -0.45
-## 12 чисел положения, 4 — цвет, 4 — свои данные (фаза бега, вид, одежда, шапка).
+const BREACH_Z := -0.25
+## 12 чисел положения, 4 — цвет, 4 — свои данные (фаза, наклон).
 const STRIDE := 20
-## Виды горожан (номер варианта в модели) и как часто они встречаются.
-const KINDS := [1, 1, 1, 2, 2, 2, 3, 3, 4, 4, 5, 5]
-const COATS := 7
-const HATS := 5
-## Свет: радиус круга от числа людей.
-const LIGHT_MIN := 4.6
-const LIGHT_MAX := 13.0
+## Доля стариков в толпе.
+const OLD_SHARE := 0.38
+const PERSON_SCALE := 1.0
 
-const SHADER := """
-shader_type spatial;
-render_mode cull_back;
-
-uniform float run_amount = 1.0;
-uniform float flame_energy = 1.9;
-uniform float glow_energy = 2.0;
-
-const vec3 COATS[7] = vec3[7](
-	vec3(0.45, 0.29, 0.18), vec3(0.58, 0.26, 0.16), vec3(0.62, 0.47, 0.26),
-	vec3(0.4, 0.38, 0.29), vec3(0.27, 0.32, 0.35), vec3(0.46, 0.18, 0.18), vec3(0.64, 0.56, 0.43));
-const vec3 HATS[5] = vec3[5](
-	vec3(0.27, 0.18, 0.12), vec3(0.15, 0.13, 0.14), vec3(0.88, 0.82, 0.7), vec3(0.55, 0.25, 0.15), vec3(0.42, 0.42, 0.45));
-
-varying vec3 v_color;
-varying float v_light;
-
-void vertex() {
-	if (UV.x > 0.5 && abs(UV.x - INSTANCE_CUSTOM.y) > 0.25) {
-		VERTEX = vec3(0.0);
-	}
-	float t = TIME * 11.0 + INSTANCE_CUSTOM.x;
-	float h = VERTEX.y;
-	VERTEX.y += run_amount * 0.06 * abs(sin(t));
-	VERTEX.x += run_amount * 0.03 * sin(t * 0.5) * h;
-	vec3 c = COLOR.rgb;
-	if (COLOR.a > 0.7 && COLOR.a < 0.9) {
-		c *= COATS[int(INSTANCE_CUSTOM.z + 0.5)];
-	} else if (COLOR.a > 0.5 && COLOR.a < 0.7) {
-		c *= HATS[int(INSTANCE_CUSTOM.w + 0.5)];
-	}
-	v_color = c;
-	v_light = UV.y;
-	if (UV.y >= 1.0) {
-		float fh = UV.y - 1.0;
-		VERTEX.x += sin(TIME * 19.0 + INSTANCE_CUSTOM.x * 3.0 + h * 9.0) * 0.06 * fh;
-		VERTEX.z += cos(TIME * 16.0 + INSTANCE_CUSTOM.x * 2.0) * 0.04 * fh;
-	}
-}
-
-void fragment() {
-	vec3 n = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));
-	if (dot(n, NORMAL) < 0.0) { n = -n; }
-	NORMAL = n;
-	ALBEDO = v_color;
-	ROUGHNESS = 0.85;
-	if (v_light > 0.4) {
-		EMISSION = v_color * (v_light >= 1.0 ? flame_energy : glow_energy);
-	}
-}
-"""
+## Повозка: модель длиной 1 растягивается в CART_SCALE раз и разворачивается
+## оглоблями вперёд (к крысам). Место под повозку — эллипс: полуоси по x,
+## вперёд (с теми, кто тянет) и назад.
+const CART_SCALE := 2.35
+const CART_A := 0.95
+const CART_FRONT := 1.6
+const CART_BACK := 1.35
+## Линза фонаря и концы оглобель относительно середины повозки.
+const LENS := Vector3(0.0, 0.42 * CART_SCALE, -0.07 * CART_SCALE)
+const HAULERS := [Vector3(-0.3, 0.0, -1.27), Vector3(0.3, 0.0, -1.27)]
 
 var game  # Game
 var balance: Balance
 
 var count := 0
-var fire_rate_level := 0
-var damage_level := 0
-var spread_level := 0
-## Постоянные множители из магазина.
-var perm_fire := 1.0
-var perm_damage := 1.0
+var heat_level := 0
+var width_level := 0
+var reach_level := 0
+## Постоянные множители из лавки.
+var perm_heat := 1.0
+var perm_reach := 1.0
 var running := false
 ## Пределы толпы для текущего режима.
-var max_half_width := 1.45
+var max_half_width := 1.6
 var max_visible := 180
 
-## Нынешние размеры толпы (по местам, а не по бегущим бойцам).
-var half_width_now := 0.2
-var depth_now := 0.4
-## Где стояли бойцы, пропавшие при последнем уменьшении (для эффектов).
+## Нынешние размеры толпы (по местам, а не по бегущим людям).
+var half_width_now := 1.0
+var depth_now := 3.0
+## Где стояли люди, пропавшие при последнем уменьшении (для эффектов).
 var removed_positions: Array[Vector3] = []
+## Где сейчас повозка (x отстаёт от толпы на пружине).
+var cart_x := 0.0
+var cart_z := 1.2
 
 var _n := 0
 var _tx := PackedFloat32Array()
@@ -120,21 +74,20 @@ var _vz := PackedFloat32Array()
 var _k := PackedFloat32Array()
 var _ph := PackedFloat32Array()
 var _scale := PackedFloat32Array()
+var _yaw := PackedFloat32Array()
+var _model := PackedByteArray()
+var _tint := PackedColorArray()
+## Буферы обеих моделей подряд в одном массиве (так их можно менять на месте).
 var _buffer := PackedFloat32Array()
+var _multimeshes: Array[MultiMesh] = []
+var _materials: Array[ShaderMaterial] = []
 var _rng := RandomNumberGenerator.new()
-var _multimesh: MultiMesh
-var _material: ShaderMaterial
 var _time := 0.0
-var _fire_accum := 0.0
-var _shot_index := 0
 var _label: Label3D
-var _leader: MeshInstance3D
-var _leader_x := 0.0
-var _leader_vx := 0.0
+var _cart: MeshInstance3D
+var _cart_vx := 0.0
+var _cart_target_z := 1.2
 var _light: OmniLight3D
-var _light_radius := LIGHT_MIN
-var _center_z := 0.0
-var _light_shown := LIGHT_MIN
 var _label_pulse := 0.0
 var _label_tint := Color.WHITE
 
@@ -142,9 +95,9 @@ var _label_tint := Color.WHITE
 func setup(game_ref, balance_ref: Balance) -> void:
 	game = game_ref
 	balance = balance_ref
-	# Свой генератор с постоянным зерном: положения людей влияют на выстрелы,
-	# и бот должен получать одинаковые забеги.
+	# Свой генератор с постоянным зерном: бот должен получать одинаковые забеги.
 	_rng.seed = 2024
+	# Упакованные массивы копируются при записи, поэтому каждый — отдельно.
 	_tx.resize(CAPACITY)
 	_tz.resize(CAPACITY)
 	_px.resize(CAPACITY)
@@ -154,172 +107,82 @@ func setup(game_ref, balance_ref: Balance) -> void:
 	_k.resize(CAPACITY)
 	_ph.resize(CAPACITY)
 	_scale.resize(CAPACITY)
-	_buffer.resize(CAPACITY * STRIDE)
+	_yaw.resize(CAPACITY)
+	_model.resize(CAPACITY)
+	_tint.resize(CAPACITY)
 	for i in CAPACITY:
-		_k[i] = _rng.randf_range(26.0, 62.0)
+		_k[i] = _rng.randf_range(26.0, 60.0)
 		_ph[i] = _rng.randf() * TAU
 		_scale[i] = 1.0
-		var b := i * STRIDE
-		var shade := _rng.randf_range(0.88, 1.05)
-		_buffer[b + 12] = shade
-		_buffer[b + 13] = shade
-		_buffer[b + 14] = shade
-		_buffer[b + 15] = 1.0
-		_buffer[b + 16] = _ph[i]
-		_buffer[b + 17] = KINDS[_rng.randi_range(0, KINDS.size() - 1)]
-		_buffer[b + 18] = _rng.randi_range(0, COATS - 1)
-		_buffer[b + 19] = _rng.randi_range(0, HATS - 1)
+		_yaw[i] = _rng.randf_range(-0.28, 0.28)
+		_model[i] = 1 if _rng.randf() < OLD_SHARE else 0
+		# Одежда чуть разная: светлее, темнее, теплее, холоднее, серее.
+		var v := _rng.randf_range(0.78, 1.05)
+		var warm := _rng.randf_range(-0.12, 0.08)
+		var grey := _rng.randf_range(0.0, 0.35)
+		var c := Color(v * (1.0 + warm), v, v * (1.0 - warm))
+		_tint[i] = c.lerp(Color(v, v, v), grey).lerp(Color(v * 0.9, v * 0.95, v * 1.05), _rng.randf_range(0.0, 0.3))
+	# Те, кто тянет повозку: старик и горожанка.
+	_model[0] = 1
+	_model[1] = 0
+	_yaw[0] = 0.0
+	_yaw[1] = 0.0
 
-	_material = ShaderMaterial.new()
-	var shader := Shader.new()
-	shader.code = SHADER
-	_material.shader = shader
-	var mesh := _build_townsfolk_mesh().build(_material)
+	for path in [Models.WOMAN, Models.OLDMAN]:
+		var mesh := Models.mesh_with(path, Models.PEOPLE_SHADER)
+		_materials.append(mesh.surface_get_material(0) as ShaderMaterial)
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.use_custom_data = true
+		mm.mesh = mesh
+		mm.instance_count = CAPACITY
+		mm.visible_instance_count = 0
+		var node := MultiMeshInstance3D.new()
+		node.multimesh = mm
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# Люди считаются в мировых координатах, чтобы отставать от толпы при движении.
+		node.top_level = true
+		add_child(node)
+		_multimeshes.append(mm)
+	_buffer.resize(2 * CAPACITY * STRIDE)
 
-	_multimesh = MultiMesh.new()
-	_multimesh.transform_format = MultiMesh.TRANSFORM_3D
-	_multimesh.use_colors = true
-	_multimesh.use_custom_data = true
-	_multimesh.mesh = mesh
-	_multimesh.instance_count = CAPACITY
-	_multimesh.visible_instance_count = 0
-	var node := MultiMeshInstance3D.new()
-	node.multimesh = _multimesh
-	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# Люди считаются в мировых координатах, чтобы отставать от толпы при движении.
-	node.top_level = true
-	add_child(node)
+	_cart = MeshInstance3D.new()
+	_cart.mesh = Models.mesh_with(Models.CART, Models.CART_SHADER)
+	_cart.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_cart.top_level = true
+	add_child(_cart)
 
-	_leader = MeshInstance3D.new()
-	_leader.mesh = _build_leader_mesh()
-	_leader.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_leader.top_level = true
-	add_child(_leader)
-
+	# Тёплый свет фонаря на толпу вокруг.
 	_light = OmniLight3D.new()
 	_light.light_color = Style.LIGHT_WARM
-	_light.omni_attenuation = 0.7
+	_light.omni_attenuation = 1.2
 	_light.shadow_enabled = false
+	_light.top_level = true
 	add_child(_light)
 
 	_label = Style.label3d(150)
-	_label.position = Vector3(0.0, 1.5, 0.0)
+	_label.top_level = true
 	add_child(_label)
 
 
-## Все пять видов горожан в одной модели (номер варианта в UV.x):
-## 1 — факел и капюшон, 2 — фонарь и широкополая шляпа, 3 — арбалет и кепка,
-## 4 — мушкет и треуголка, 5 — вилы и непокрытая голова.
-func _build_townsfolk_mesh() -> MeshKit:
-	var k := MeshKit.new()
-	var coat := Color(1, 1, 1, MeshKit.COAT)
-	var coat_dark := Color(0.82, 0.82, 0.82, MeshKit.COAT)
-	var hat := Color(1, 1, 1, MeshKit.HAT)
-	var hat_dark := Color(0.8, 0.8, 0.8, MeshKit.HAT)
-	var leather := Color(0.2, 0.14, 0.1)
-	var boots := Color(0.15, 0.11, 0.09)
-	# Общее: тень, сапоги, кафтан, пояс, рукава, голова.
-	k.add(MeshKit.cyl(0.21, 0.21, 0.01, 8), MeshKit.at(Vector3(0, 0.006, 0.02)), Color(0.02, 0.02, 0.03))
-	for x: float in [-0.075, 0.075]:
-		k.add(MeshKit.box(Vector3(0.09, 0.12, 0.13)), MeshKit.at(Vector3(x, 0.06, -0.02)), boots)
-	k.add(MeshKit.cyl(0.12, 0.2, 0.52, 7), MeshKit.at(Vector3(0, 0.38, 0)), coat)
-	k.add(MeshKit.cyl(0.158, 0.162, 0.05, 7), MeshKit.at(Vector3(0, 0.4, 0)), leather)
-	for side: float in [-1.0, 1.0]:
-		k.add(MeshKit.cyl(0.045, 0.058, 0.32, 5), MeshKit.at(Vector3(side * 0.165, 0.47, 0), Vector3(0, 0, side * 0.18)), coat_dark)
-		k.add(MeshKit.ball(0.04, 5, 3), MeshKit.at(Vector3(side * 0.195, 0.3, -0.01)), Style.SKIN)
-	k.add(MeshKit.ball(0.135, 8, 5), MeshKit.at(Vector3(0, 0.76, 0)), Style.SKIN)
-
-	# 1: капюшон и факел.
-	k.add(MeshKit.ball(0.16, 8, 4), MeshKit.at(Vector3(0, 0.79, 0.035), Vector3.ZERO, Vector3(1.0, 1.05, 1.0)), coat_dark, 1)
-	k.add(MeshKit.cyl(0.0, 0.08, 0.16, 6), MeshKit.at(Vector3(0, 0.93, 0.09), Vector3(0.6, 0, 0)), coat_dark, 1)
-	k.add(MeshKit.cyl(0.022, 0.028, 0.5, 5), MeshKit.at(Vector3(0.2, 0.6, -0.05), Vector3(0, 0, -0.08)), Style.WOOD, 1)
-	k.add(MeshKit.cyl(0.045, 0.038, 0.08, 6), MeshKit.at(Vector3(0.22, 0.86, -0.05)), Color(0.14, 0.1, 0.08), 1)
-	k.add(MeshKit.ball(0.065, 6, 3), MeshKit.at(Vector3(0.222, 0.93, -0.05)), Style.FLAME, 1, MeshKit.FLAME)
-	k.add(MeshKit.cyl(0.0, 0.07, 0.22, 6), MeshKit.at(Vector3(0.222, 1.03, -0.05)), Style.FLAME, 1, MeshKit.FLAME)
-	k.add(MeshKit.cyl(0.0, 0.04, 0.13, 5), MeshKit.at(Vector3(0.222, 0.99, -0.07)), Style.FLAME_CORE, 1, MeshKit.FLAME)
-
-	# 2: широкополая шляпа и фонарь в руке.
-	k.add(MeshKit.cyl(0.22, 0.22, 0.025, 10), MeshKit.at(Vector3(0, 0.86, 0)), hat, 2)
-	k.add(MeshKit.cyl(0.1, 0.12, 0.14, 8), MeshKit.at(Vector3(0, 0.94, 0)), hat_dark, 2)
-	k.add(MeshKit.cyl(0.123, 0.123, 0.03, 8), MeshKit.at(Vector3(0, 0.89, 0)), Color(0.12, 0.1, 0.1), 2)
-	var lamp := Vector3(-0.22, 0.27, -0.06)
-	k.add(MeshKit.box(Vector3(0.02, 0.1, 0.02)), MeshKit.at(lamp + Vector3(0, 0.14, 0)), Style.IRON, 2)
-	k.add(MeshKit.cyl(0.0, 0.075, 0.06, 4), MeshKit.at(lamp + Vector3(0, 0.09, 0), Vector3(0, PI / 4.0, 0)), Style.IRON, 2)
-	k.add(MeshKit.box(Vector3(0.1, 0.12, 0.1)), MeshKit.at(lamp), Style.WINDOW, 2, MeshKit.GLOW)
-	k.add(MeshKit.box(Vector3(0.11, 0.02, 0.11)), MeshKit.at(lamp - Vector3(0, 0.07, 0)), Style.IRON, 2)
-
-	# 3: кепка, арбалет и колчан за спиной.
-	k.add(MeshKit.cyl(0.14, 0.15, 0.07, 8), MeshKit.at(Vector3(0, 0.865, 0.01)), hat, 3)
-	k.add(MeshKit.box(Vector3(0.17, 0.015, 0.1)), MeshKit.at(Vector3(0, 0.84, -0.13)), hat_dark, 3)
-	k.add(MeshKit.box(Vector3(0.04, 0.045, 0.38)), MeshKit.at(Vector3(0.12, 0.55, -0.2)), Style.WOOD, 3)
-	k.add(MeshKit.box(Vector3(0.36, 0.03, 0.035)), MeshKit.at(Vector3(0.12, 0.56, -0.37)), Style.WOOD_DARK, 3)
-	k.add(MeshKit.box(Vector3(0.08, 0.26, 0.06)), MeshKit.at(Vector3(-0.07, 0.56, 0.17), Vector3(0, 0, 0.3)), leather, 3)
-	for i in 3:
-		k.add(MeshKit.box(Vector3(0.012, 0.08, 0.012)), MeshKit.at(Vector3(-0.12 + i * 0.022, 0.72 + i * 0.008, 0.17), Vector3(0, 0, 0.3)), Color(0.85, 0.82, 0.75), 3)
-
-	# 4: треуголка и мушкет на плече.
-	k.add(MeshKit.cyl(0.0, 0.21, 0.12, 3), MeshKit.at(Vector3(0, 0.9, 0.0), Vector3(0, PI / 6.0, 0)), hat, 4)
-	k.add(MeshKit.cyl(0.016, 0.016, 0.72, 5), MeshKit.at(Vector3(0.15, 0.72, 0.05), Vector3(0.5, 0, 0)), Style.IRON, 4)
-	k.add(MeshKit.box(Vector3(0.05, 0.08, 0.22)), MeshKit.at(Vector3(0.15, 0.4, -0.08), Vector3(0.5, 0, 0)), Style.WOOD, 4)
-
-	# 5: волосы и вилы.
-	k.add(MeshKit.ball(0.142, 8, 4), MeshKit.at(Vector3(0, 0.8, 0.025), Vector3.ZERO, Vector3(1.0, 0.82, 1.0)), hat, 5)
-	k.add(MeshKit.cyl(0.018, 0.018, 1.1, 5), MeshKit.at(Vector3(-0.2, 0.62, -0.05)), Style.WOOD, 5)
-	k.add(MeshKit.box(Vector3(0.17, 0.02, 0.02)), MeshKit.at(Vector3(-0.2, 1.17, -0.05)), Style.IRON, 5)
-	for x: float in [-0.27, -0.2, -0.13]:
-		k.add(MeshKit.box(Vector3(0.016, 0.17, 0.016)), MeshKit.at(Vector3(x, 1.26, -0.05)), Style.IRON, 5)
-	return k
-
-
-## Фонарщик: выше остальных, в ржавом плаще, высоко поднимает фонарь.
-func _build_leader_mesh() -> ArrayMesh:
-	var k := MeshKit.new()
-	var cloak := Color(0.6, 0.21, 0.13)
-	var coat := Color(0.66, 0.4, 0.18)
-	var hat := Color(0.52, 0.28, 0.13)
-	k.add(MeshKit.cyl(0.26, 0.26, 0.01, 10), MeshKit.at(Vector3(0, 0.006, 0.02)), Color(0.02, 0.02, 0.03))
-	for x: float in [-0.08, 0.08]:
-		k.add(MeshKit.box(Vector3(0.1, 0.16, 0.15)), MeshKit.at(Vector3(x, 0.08, -0.02)), Color(0.22, 0.13, 0.08))
-	k.add(MeshKit.cyl(0.13, 0.19, 0.56, 8), MeshKit.at(Vector3(0, 0.42, 0)), coat)
-	k.add(MeshKit.cyl(0.15, 0.29, 0.66, 8), MeshKit.at(Vector3(0, 0.4, 0.05)), cloak)
-	k.add(MeshKit.cyl(0.167, 0.172, 0.06, 8), MeshKit.at(Vector3(0, 0.44, 0)), Color(0.2, 0.12, 0.08))
-	k.add(MeshKit.box(Vector3(0.07, 0.06, 0.03)), MeshKit.at(Vector3(0, 0.44, -0.17)), Style.GOLD)
-	k.add(MeshKit.ball(0.14, 8, 5), MeshKit.at(Vector3(0, 0.82, 0)), Style.SKIN)
-	k.add(MeshKit.cyl(0.27, 0.27, 0.03, 12), MeshKit.at(Vector3(0, 0.92, 0)), hat)
-	k.add(MeshKit.cyl(0.11, 0.13, 0.18, 8), MeshKit.at(Vector3(0, 1.02, 0)), hat.darkened(0.15))
-	k.add(MeshKit.cyl(0.133, 0.133, 0.035, 8), MeshKit.at(Vector3(0, 0.955, 0)), Color(0.15, 0.08, 0.05))
-	k.add(MeshKit.cyl(0.05, 0.06, 0.32, 5), MeshKit.at(Vector3(-0.17, 0.52, 0), Vector3(0, 0, 0.15)), cloak.darkened(0.1))
-	# Рука вверх и фонарь над головой.
-	k.add(MeshKit.cyl(0.045, 0.06, 0.42, 5), MeshKit.at(Vector3(0.21, 0.86, -0.02), Vector3(0, 0, -0.32)), coat.darkened(0.1))
-	var lamp := Vector3(0.3, 1.2, -0.04)
-	k.add(MeshKit.box(Vector3(0.02, 0.12, 0.02)), MeshKit.at(lamp + Vector3(0, 0.17, 0)), Style.IRON)
-	k.add(MeshKit.cyl(0.0, 0.1, 0.08, 4), MeshKit.at(lamp + Vector3(0, 0.12, 0), Vector3(0, PI / 4.0, 0)), Style.IRON)
-	k.add(MeshKit.box(Vector3(0.14, 0.17, 0.14)), MeshKit.at(lamp), Style.CANDLE, 0, MeshKit.GLOW)
-	k.add(MeshKit.box(Vector3(0.16, 0.025, 0.16)), MeshKit.at(lamp - Vector3(0, 0.095, 0)), Style.IRON)
-	for x: float in [-0.07, 0.07]:
-		for z: float in [-0.07, 0.07]:
-			k.add(MeshKit.box(Vector3(0.02, 0.18, 0.02)), MeshKit.at(lamp + Vector3(x, 0, z)), Style.IRON)
-	return k.build()
-
-
-## Режим задаёт, насколько широкой может быть толпа и сколько бойцов рисуется.
+## Режим задаёт, насколько широкой может быть толпа и сколько людей рисуется.
 func configure(half_width_limit: float, visible_limit: int) -> void:
 	max_half_width = half_width_limit
 	max_visible = mini(visible_limit, CAPACITY)
 
 
 func reset(start_count: int) -> void:
-	fire_rate_level = 0
-	damage_level = 0
-	spread_level = 0
-	_fire_accum = 0.0
-	_shot_index = 0
+	heat_level = 0
+	width_level = 0
+	reach_level = 0
 	position.x = 0.0
-	_leader_x = 0.0
-	_leader_vx = 0.0
+	cart_x = 0.0
+	_cart_vx = 0.0
 	count = 0
 	_n = 0
 	set_count(start_count, true)
+	cart_z = _cart_target_z
 	_label_pulse = 0.0
 
 
@@ -327,7 +190,7 @@ func reset(start_count: int) -> void:
 
 ## instant — поставить всех сразу на места, без выбегания.
 func set_count(value: int, instant := false) -> void:
-	# Число над отрядом вспыхивает: зелёным при пополнении, красным при потерях.
+	# Число над толпой вспыхивает: золотым при пополнении, красным при потерях.
 	if value > count:
 		_label_tint = Style.GOOD
 	elif value < count:
@@ -350,16 +213,15 @@ func set_count(value: int, instant := false) -> void:
 			_pz[i] = _tz[i]
 			_scale[i] = 1.0
 		else:
-			# Новенькие появляются у своего места и «вырастают».
-			_px[i] = position.x + _tx[i] + _rng.randf_range(-0.25, 0.25)
-			_pz[i] = _tz[i] + _rng.randf_range(0.2, 0.7)
+			# Новенькие подбегают сзади и «вырастают».
+			_px[i] = position.x + _tx[i] + _rng.randf_range(-0.3, 0.3)
+			_pz[i] = _tz[i] + _rng.randf_range(0.3, 0.9)
 			_scale[i] = 0.15
-	_multimesh.visible_instance_count = _n
 	_label.text = str(count)
 	_label_pulse = 1.0
 	clamp_position()
 	if instant:
-		_write_buffer()
+		_write_buffers()
 
 
 func add(amount: int) -> void:
@@ -374,38 +236,52 @@ func visible_count() -> int:
 	return _n
 
 
-## Места бойцов: спираль подсолнуха. Если круг шире предела, толпа сжимается
-## с боков и вытягивается назад, сохраняя плотность. Большая толпа стоит теснее.
+## Места людей вокруг повозки (см. описание вверху). Считаются от середины
+## повозки, потом всё сдвигается так, чтобы передний край толпы был на FRONT_Z.
 func _layout() -> void:
-	var n := maxi(_n, 1)
-	var density := clampf(float(n) / maxf(max_visible, 1.0), 0.0, 1.0)
+	var haulers := mini(_n, HAULERS.size())
+	var m := _n - haulers
+	var density := clampf(float(_n) / maxf(max_visible, 1.0), 0.0, 1.0)
 	var s := lerpf(balance.crowd_spacing, balance.crowd_spacing_dense, sqrt(density))
-	var r_max := s * sqrt(n)
+	var r_max := s * sqrt(float(m))
 	var ax := 1.0
-	if r_max > max_half_width:
-		ax = max_half_width / r_max
+	var room := maxf(max_half_width - 0.2, CART_A + 0.2)
+	var limit := sqrt(maxf(room * room - CART_A * CART_A, 0.04))
+	if r_max > limit:
+		ax = limit / r_max
 	var az := 1.0 / ax
-	half_width_now = r_max * ax + 0.17
-	depth_now = 2.0 * r_max * az + 0.35
-	var shift := FRONT_Z + r_max * az
-	_center_z = shift
-	_light_radius = clampf(LIGHT_MIN + 0.5 * sqrt(float(count)), LIGHT_MIN, LIGHT_MAX)
+	var min_z := -CART_FRONT
+	var max_z := CART_BACK
+	var max_x := CART_A
+	for i in haulers:
+		var h: Vector3 = HAULERS[i]
+		_tx[i] = h.x
+		_tz[i] = h.z
+	for j in m:
+		var i := j + haulers
+		var r := s * sqrt(j + 0.5)
+		var angle := j * GOLDEN_ANGLE
+		var x := r * cos(angle) * ax
+		var z := r * sin(angle) * az
+		var d := sqrt(x * x + z * z)
+		var dx := 1.0
+		var dz := 0.0
+		if d > 0.0001:
+			dx = x / d
+			dz = z / d
+		var b := CART_FRONT if dz < 0.0 else CART_BACK
+		var edge := 1.0 / sqrt(dx * dx / (CART_A * CART_A) + dz * dz / (b * b))
+		var d2 := sqrt(d * d + edge * edge)
+		_tx[i] = dx * d2
+		_tz[i] = dz * d2
+		min_z = minf(min_z, _tz[i])
+		max_z = maxf(max_z, _tz[i])
+		max_x = maxf(max_x, absf(_tx[i]))
+	_cart_target_z = FRONT_Z - min_z
 	for i in _n:
-		var r := s * sqrt(i + 0.5)
-		var angle := i * GOLDEN_ANGLE
-		_tx[i] = r * cos(angle) * ax
-		_tz[i] = shift + r * sin(angle) * az
-	_label.position = Vector3(0.0, 2.05, shift + 0.2)
-
-
-## Радиус тёплого круга: чем больше людей, тем дальше от толпы крысы начинают бояться.
-func light_radius() -> float:
-	return _light_radius
-
-
-## До этой отметки по z (отрицательной, впереди толпы) доходит свет.
-func light_edge_z() -> float:
-	return FRONT_Z - _light_radius
+		_tz[i] += _cart_target_z
+	half_width_now = max_x + 0.2
+	depth_now = max_z - min_z + 0.4
 
 
 func clamp_position() -> void:
@@ -418,8 +294,8 @@ func move_by(dx: float) -> void:
 	clamp_position()
 
 
-## Доли отряда, которые пройдут через каждый промежуток [left, right] по x.
-## Считается по местам бойцов, а не по бегущим фигуркам, чтобы было честно.
+## Доли толпы, которые пройдут через каждый промежуток [left, right] по x.
+## Считается по местам людей, а не по бегущим фигуркам, чтобы было честно.
 func crowd_fractions(edges: PackedFloat32Array) -> PackedFloat32Array:
 	var parts := edges.size() / 2
 	var result := PackedFloat32Array()
@@ -441,62 +317,62 @@ func crowd_fractions(edges: PackedFloat32Array) -> PackedFloat32Array:
 	return result
 
 
-# ---------- улучшения ----------
+# ---------- луч ----------
 
-## Сколько уровней улучшений уже взято (скорострельность, урон, разброс).
+## Сколько уровней улучшений уже взято.
 func upgrade_levels() -> int:
-	return fire_rate_level + damage_level + spread_level
+	return heat_level + width_level + reach_level
 
 
-func fire_rate_mult() -> float:
-	return (1.0 + balance.fire_rate_step * fire_rate_level) * perm_fire
+func _crowd_root() -> float:
+	return maxf(0.0, sqrt(float(maxi(count, 1))) - sqrt(float(balance.start_count)))
 
 
-func damage_mult() -> float:
-	return pow(balance.damage_step, damage_level) * perm_damage
+## Жар: урон в секунду каждой крысе в луче.
+func heat() -> float:
+	if count <= 0:
+		return 0.0
+	var crowd := pow(float(count) / float(balance.start_count), balance.beam_heat_exponent)
+	return balance.beam_heat * crowd * pow(balance.heat_step, heat_level) * perm_heat
 
 
-## Урон в секунду всего отряда, если все пули попадают.
-func dps() -> float:
-	return count * balance.base_damage * damage_mult() * fire_rate_mult() / balance.fire_interval
+## Длина луча от переднего края толпы, м.
+func reach() -> float:
+	var r := balance.beam_reach + balance.beam_reach_crowd * _crowd_root() + balance.reach_step * reach_level
+	return minf(r * perm_reach, balance.beam_reach_max)
 
 
-# ---------- стрельба и анимация ----------
+## Половина ширины луча в дальнем конце, м.
+func beam_half_width() -> float:
+	var w := balance.beam_width + balance.beam_width_crowd * _crowd_root() + balance.width_step * width_level
+	return minf(w, balance.beam_width_max)
 
-## Пули вылетают из толпы: каждая — от случайного по порядку бойца, поэтому
-## ширина потока совпадает с шириной толпы.
-func fire(delta: float, bullets: Bullets) -> void:
-	if _n == 0 or count == 0:
-		return
-	var shooters := mini(count, SHOOTERS)
-	var rate := shooters * fire_rate_mult() / balance.fire_interval
-	var damage := balance.base_damage * damage_mult() * float(count) / shooters
-	if rate > MAX_SHOTS:
-		damage *= rate / MAX_SHOTS
-		rate = MAX_SHOTS
-	_fire_accum = minf(_fire_accum + delta * rate, 32.0)
-	var spread := balance.base_spread + spread_level * balance.spread_per_level
-	while _fire_accum >= 1.0:
-		_fire_accum -= 1.0
-		_shot_index += 1
-		# Золотое сечение равномерно перебирает бойцов без повторов подряд.
-		var i := int(fposmod(_shot_index * 0.6180339887, 1.0) * _n)
-		var vx := 0.0
-		if spread > 0.0:
-			vx = game.rng.randf_range(-spread, spread)
-		bullets.spawn(_px[i] + GUN_X, _pz[i] - 0.4, vx, damage)
 
+## Где линза фонаря в мире.
+func lens_position() -> Vector3:
+	return Vector3(cart_x, 0.0, cart_z) + LENS
+
+
+# ---------- анимация ----------
 
 func animate(delta: float) -> void:
 	_time += delta
 	var dt := minf(delta, 0.05)
-	var sx := position.x
+	# Повозка догоняет толпу на пружине и чуть отстаёт по z, когда толпа растёт.
+	_cart_vx += ((position.x - cart_x) * 34.0 - _cart_vx * 10.0) * dt
+	cart_x += _cart_vx * dt
+	cart_z = move_toward(cart_z, _cart_target_z, dt * 1.5)
+	var shift := cart_z - _cart_target_z
+	var sx := cart_x
 	var wobble := 0.035 if running else 0.02
 	for i in _n:
 		var ph := _ph[i]
-		var tx := sx + _tx[i] + wobble * sin(_time * 1.7 + ph)
-		var tz := _tz[i] + wobble * cos(_time * 1.3 + ph * 1.7)
-		var k := _k[i]
+		var tx := sx + _tx[i]
+		var tz := _tz[i] + shift
+		if i >= HAULERS.size():
+			tx += wobble * sin(_time * 1.7 + ph)
+			tz += wobble * cos(_time * 1.3 + ph * 1.7)
+		var k := _k[i] if i >= HAULERS.size() else 80.0
 		var damping := 1.5 * sqrt(k)
 		var vx := _vx[i] + ((tx - _px[i]) * k - _vx[i] * damping) * dt
 		var vz := _vz[i] + ((tz - _pz[i]) * k - _vz[i] * damping) * dt
@@ -506,44 +382,44 @@ func animate(delta: float) -> void:
 		_pz[i] += vz * dt
 		if _scale[i] < 1.0:
 			_scale[i] = minf(1.0, _scale[i] + dt * 4.0)
-	_write_buffer()
-	_material.set_shader_parameter("run_amount", 1.0 if running else 0.12)
-	_animate_leader(dt)
-	_animate_light(dt)
+	_write_buffers()
+	var run := 1.0 if running else 0.12
+	for mat in _materials:
+		mat.set_shader_parameter("run_amount", run)
+	_animate_cart()
+	var flicker := 1.0 + 0.05 * sin(_time * 13.0) + 0.035 * sin(_time * 29.0 + 1.3)
+	_light.position = lens_position() + Vector3(0.0, 1.3, -0.6)
+	_light.omni_range = half_width_now + depth_now * 0.5 + 2.5
+	_light.light_energy = 1.0 * flicker if count > 0 else 0.0
+	_label.position = Vector3(cart_x, 2.55, cart_z + 0.3)
 	_label_pulse = maxf(0.0, _label_pulse - delta * 4.0)
 	_label.scale = Vector3.ONE * (1.0 + 0.25 * _label_pulse)
 	_label.modulate = Color.WHITE.lerp(_label_tint, _label_pulse)
 
 
-## Фонарщик идёт впереди толпы и догоняет её на пружине.
-func _animate_leader(dt: float) -> void:
-	_leader.visible = count > 0
-	var target := position.x
-	_leader_vx += ((target - _leader_x) * 30.0 - _leader_vx * 9.0) * dt
-	_leader_x += _leader_vx * dt
-	var bob := (0.06 * absf(sin(_time * 10.0))) if running else 0.01 * sin(_time * 2.0)
-	var yaw := clampf(-_leader_vx * 0.1, -0.4, 0.4)
-	_leader.global_transform = Transform3D(Basis.from_euler(Vector3(0, yaw, 0)).scaled(Vector3.ONE * 1.22), Vector3(_leader_x, bob, FRONT_Z - 0.38))
+## Повозка покачивается на ходу и чуть поворачивает туда, куда её тянут.
+func _animate_cart() -> void:
+	_cart.visible = count > 0
+	var yaw := clampf(-_cart_vx * 0.05, -0.25, 0.25)
+	var bump := 0.012 * sin(_time * 9.0) if running else 0.0
+	var roll := 0.02 * sin(_time * 4.5) if running else 0.0
+	var basis := Basis.from_euler(Vector3(bump, PI + yaw, roll)).scaled(Vector3.ONE * CART_SCALE)
+	_cart.global_transform = Transform3D(basis, Vector3(cart_x, 0.0, cart_z))
 
 
-## Тёплый свет над толпой: растёт вместе с ней и чуть дрожит, как живой огонь.
-func _animate_light(dt: float) -> void:
-	_light_shown = move_toward(_light_shown, _light_radius, dt * 4.0)
-	_light.position = Vector3(0.0, 2.6, _center_z - 0.6)
-	_light.omni_range = _light_shown * 1.25 + 1.5
-	var flicker := 1.0 + 0.05 * sin(_time * 13.0) + 0.035 * sin(_time * 29.0 + 1.3)
-	_light.light_energy = (1.15 + 0.005 * minf(count, 200.0)) * flicker if count > 0 else 0.0
-
-
-## Переносит положения в буфер MultiMesh. Боец слегка поворачивается
-## в сторону, куда его тянет.
-func _write_buffer() -> void:
+## Переносит положения в буферы двух MultiMesh. Человек смотрит вперёд
+## (модель повёрнута на 180°) и слегка поворачивается туда, куда его тянет.
+func _write_buffers() -> void:
+	var counts := [0, 0]
 	for i in _n:
-		var sc := _scale[i]
-		var yaw := clampf(-_vx[i] * 0.12, -0.45, 0.45)
+		var m := _model[i]
+		var slot: int = counts[m]
+		counts[m] = slot + 1
+		var sc := _scale[i] * PERSON_SCALE * (0.93 + 0.12 * fposmod(_ph[i] * 0.37, 1.0))
+		var yaw := PI + _yaw[i] + clampf(-_vx[i] * 0.1, -0.45, 0.45)
 		var c := cos(yaw) * sc
 		var s := sin(yaw) * sc
-		var b := i * STRIDE
+		var b := (m * CAPACITY + slot) * STRIDE
 		_buffer[b] = c
 		_buffer[b + 1] = 0.0
 		_buffer[b + 2] = s
@@ -556,4 +432,15 @@ func _write_buffer() -> void:
 		_buffer[b + 9] = 0.0
 		_buffer[b + 10] = c
 		_buffer[b + 11] = _pz[i]
-	_multimesh.buffer = _buffer
+		var tint := _tint[i]
+		_buffer[b + 12] = tint.r
+		_buffer[b + 13] = tint.g
+		_buffer[b + 14] = tint.b
+		_buffer[b + 15] = 1.0
+		_buffer[b + 16] = _ph[i]
+		_buffer[b + 17] = 1.0 if (i < HAULERS.size() and running) else 0.0
+		_buffer[b + 18] = 0.0
+		_buffer[b + 19] = 0.0
+	for m in 2:
+		_multimeshes[m].buffer = _buffer.slice(m * CAPACITY * STRIDE, (m + 1) * CAPACITY * STRIDE)
+		_multimeshes[m].visible_instance_count = counts[m]

@@ -3,9 +3,10 @@ extends Node3D
 ## Главный узел: режимы, состояния игры, волны, события на дороге, монеты
 ## и связь всех систем.
 ##
+## Толпа горожан тянет повозку с фонарём; луч фонаря — единственное оружие.
 ## Режимы:
-##   «Три полосы» — слева панели роста, в центре враги, справа ящики улучшений;
-##   «Одна полоса» — враги и ряды дверей идут по всей ширине дороги.
+##   «Три полосы» — слева панели роста, в центре крысы, справа ящики улучшений;
+##   «Одна полоса» — крысы и ряды дверей идут по всей ширине дороги.
 ## Состояния: меню → забег → (пауза) → итоги → забег или меню.
 ## Сложность растёт волнами: волна длится balance.wave_length секунд, в конце
 ## каждой — передышка, каждая balance.boss_every-я кончается боссом.
@@ -17,13 +18,13 @@ enum Mode { LANES, ROAD }
 enum Flavor { MIXED, SWARM, HEAVY, LINES, CHARGE, JUMP, BROOD, PINCER, WALL }
 
 const MODE_IDS := ["lanes", "road"]
-const FLAVOR_NAMES := ["", "Рой", "Толстяки", "Шеренги", "Тараны", "Прыгуны", "Культисты", "Клещи", "Стена"]
+const FLAVOR_NAMES := ["", "Swarm", "Fat ones", "Lines", "Rams", "Jumpers", "Brood", "Pincers", "The wall"]
 ## Первые волны идут в этом порядке, чтобы игрок знакомился с врагами по одному.
 const WAVE_PLAN := [
 	Flavor.MIXED, Flavor.SWARM, Flavor.LINES, Flavor.CHARGE, Flavor.HEAVY,
 	Flavor.JUMP, Flavor.PINCER, Flavor.BROOD, Flavor.WALL,
 ]
-## Полный свайп по экрану сдвигает отряд примерно на ширину дороги.
+## Полный свайп по экрану сдвигает толпу примерно на ширину дороги.
 const DRAG_SENSITIVITY := 0.0075
 const KEY_SPEED := 9.0
 const CAMERA_BASE := Vector3(0.0, 7.0, 5.6)
@@ -59,8 +60,9 @@ var kills := 0
 var bosses := 0
 var max_squad := 0
 var upgrades_taken := 0
-## Сколько бойцов забрали дошедшие враги.
+## Сколько людей забрали дошедшие крысы (и по видам крыс — для бота).
 var lost := 0
+var lost_by_kind := {}
 var coins_earned := 0
 
 var _group_timer := 0.0
@@ -83,7 +85,7 @@ var _half_v := 0.7
 
 @onready var camera: Camera3D = $Camera
 var squad: Squad
-var bullets: Bullets
+var beam: Beam
 var enemies: Enemies
 var lanes: Lanes
 var doors: Doors
@@ -117,9 +119,9 @@ func _ready() -> void:
 	squad = Squad.new()
 	add_child(squad)
 	squad.setup(self, balance)
-	bullets = Bullets.new()
-	add_child(bullets)
-	bullets.setup(balance)
+	beam = Beam.new()
+	add_child(beam)
+	beam.setup()
 	effects = Effects.new()
 	add_child(effects)
 	effects.setup(camera)
@@ -168,7 +170,6 @@ func set_mode(value: int) -> void:
 	doors.balance = balance
 	enemies.balance = balance
 	squad.balance = balance
-	bullets.balance = balance
 	squad.configure(balance.crowd_half_width, balance.crowd_visible)
 	squad.reset(_start_count())
 
@@ -188,8 +189,8 @@ func _start_count() -> int:
 
 
 func _apply_meta() -> void:
-	squad.perm_fire = Meta.fire_mult(_meta_level("fire"))
-	squad.perm_damage = Meta.damage_mult(_meta_level("damage"))
+	squad.perm_reach = Meta.reach_mult(_meta_level("fire"))
+	squad.perm_heat = Meta.heat_mult(_meta_level("damage"))
 
 
 # ---------- камера ----------
@@ -203,11 +204,11 @@ func _on_resize() -> void:
 
 
 ## Наклон камеры подбирается под пропорции экрана: на любом телефоне передний
-## край отряда стоит примерно на 74% высоты. Когда толпа растёт, камера отъезжает
+## край толпы стоит примерно на 74% высоты. Когда толпа растёт, камера отъезжает
 ## назад и вверх по той же линии, чтобы толпа помещалась целиком.
 func _update_camera(dt: float, instant := false) -> void:
-	var want := 1.0 + 0.18 * maxf(0.0, squad.depth_now - 1.6) + 0.12 * maxf(0.0, squad.half_width_now - 1.7)
-	want = clampf(want, 1.0, 1.6)
+	var want := 1.0 + 0.16 * maxf(0.0, squad.depth_now - 3.6) + 0.12 * maxf(0.0, squad.half_width_now - 1.9)
+	want = clampf(want, 1.0, 1.55)
 	_zoom = want if instant else move_toward(_zoom, want, dt * 0.35)
 	camera.position = CAMERA_TARGET + (CAMERA_BASE - CAMERA_TARGET) * _zoom
 	var to_target := CAMERA_TARGET - camera.position
@@ -257,6 +258,7 @@ func start_run(seed_value := -1) -> void:
 	max_squad = squad.count
 	upgrades_taken = 0
 	lost = 0
+	lost_by_kind.clear()
 	coins_earned = 0
 	_group_timer = 1.6
 	_group_count = 0
@@ -271,12 +273,13 @@ func start_run(seed_value := -1) -> void:
 	scenery.start_run(_record_before)
 	state = State.PLAYING
 	ui.show_hud(_record_before)
-	ui.banner("Волна 1", FLAVOR_NAMES[flavor], Color.WHITE, 1.0)
+	ui.set_width_available(balance.width_max_level > 0)
+	ui.banner("Wave 1", FLAVOR_NAMES[flavor], Color.WHITE, 1.0)
 	sound.set_muffled(false)
 	_tutorial = not save.tutorial[mode_id()] and not bot_mode
 	_tutorial_stage = 0
 	if _tutorial:
-		_show_hint("Веди пальцем влево и вправо — толпа пойдёт следом")
+		_show_hint("Drag left and right: the crowd follows, the lantern burns what it lights")
 
 
 func pause() -> void:
@@ -342,7 +345,6 @@ func _clear_world() -> void:
 	enemies.reset()
 	lanes.reset()
 	doors.reset()
-	bullets.reset()
 	effects.reset()
 
 
@@ -356,6 +358,8 @@ func _process(delta: float) -> void:
 		State.MENU:
 			scenery.process(dt, 2.0)
 			squad.animate(dt)
+			beam.update_from(squad)
+			beam.render(dt, true)
 			effects.process(dt, 2.0)
 		State.PLAYING:
 			_keyboard(dt)
@@ -368,6 +372,7 @@ func _process(delta: float) -> void:
 			scenery.process(dt, slow)
 			enemies.render()
 			squad.animate(dt)
+			beam.render(dt, false)
 			effects.process(dt, slow)
 	_update_camera(dt)
 
@@ -378,21 +383,23 @@ func _step(dt: float) -> void:
 	distance += speed * dt
 	_director(dt)
 
-	var shots_before := bullets.n
-	squad.fire(dt, bullets)
-	if bullets.n > shots_before:
-		sound.play("shot", rng.randf_range(0.92, 1.08))
-
-	enemies.build_bins()
-	bullets.process(dt, enemies, lanes, doors)
-	enemies.process(dt)
-	enemies.compact()
-	enemies.render()
+	squad.animate(dt)
+	beam.update_from(squad)
+	var beam_on := squad.count > 0
+	enemies.process(dt, beam, beam_on)
 	if mode == Mode.LANES:
+		if beam_on:
+			lanes.apply_beam(beam, dt)
 		lanes.process(dt, speed, squad.position.x)
 	else:
+		if beam_on:
+			doors.apply_beam(beam, dt)
 		doors.process(dt, speed)
-	squad.animate(dt)
+	enemies.compact()
+	enemies.render()
+	beam.render(dt, beam_on)
+	if enemies.burning > 0:
+		sound.play("sizzle", rng.randf_range(0.9, 1.1), minf(0.0, -9.0 + 3.0 * log(float(enemies.burning)) / log(2.0)))
 	scenery.process(dt, speed)
 	effects.process(dt, speed)
 	_update_record_marker()
@@ -435,9 +442,10 @@ func _director(dt: float) -> void:
 		Phase.BOSS:
 			_group_timer -= dt
 			if _group_timer <= 0.0:
-				_group_timer = 2.4
+				# Свита короля: небольшие стайки быстрых, чтобы было, от чего отвлечься.
+				_group_timer = 3.6
 				var half := Geo.field_half - 0.4
-				enemies.spawn(Enemies.Kind.FAST, rng.randf_range(-half, half), Geo.SPAWN_Z, level)
+				_blob(rng.randf_range(-half, half), 2 + level / 2, Enemies.Kind.FAST, 0.0)
 			if enemies.boss < 0 and phase_time > 1.0:
 				ui.set_boss(false)
 				_set_phase(Phase.CALM)
@@ -448,14 +456,14 @@ func _director(dt: float) -> void:
 
 
 ## В «одной полосе» крысы не идут сразу за рядом дверей: после дверей толпе
-## нужно мгновение, чтобы собраться. Считаем, когда дошла бы группа, выпущенная
-## сейчас (в свете она медленнее), и сравниваем с ближайшими рядами.
+## нужно мгновение, чтобы собраться. Считаем, когда дошла бы стая, выпущенная
+## сейчас (в луче она медленнее), и сравниваем с ближайшими рядами.
 func _door_gap_blocked() -> bool:
 	if mode != Mode.ROAD:
 		return false
 	var world := balance.world_speed_at(level)
 	var v := balance.enemy_speed_at(level)
-	var lit := squad.light_radius()
+	var lit := squad.reach()
 	var arrive := (-Geo.SPAWN_Z - lit) / v + lit / (v * Enemies.FEAR[Enemies.Kind.NORMAL])
 	for row in doors.rows:
 		if row.crossed:
@@ -477,7 +485,7 @@ func _next_wave() -> void:
 	_group_timer = 0.8
 	_group_count = 0
 	flavor = _wave_flavor(level)
-	ui.banner("Волна %d" % (level + 1), FLAVOR_NAMES[flavor])
+	ui.banner("Wave %d" % (level + 1), FLAVOR_NAMES[flavor])
 	sound.play("wave")
 
 
@@ -495,8 +503,8 @@ func _wave_flavor(wave: int) -> int:
 func _start_boss() -> void:
 	_set_phase(Phase.BOSS)
 	_group_timer = 3.0
-	enemies.spawn(Enemies.Kind.BOSS, 0.0, Geo.SPAWN_Z - 4.0, level, 1.0, squad.dps() * balance.boss_dps_seconds)
-	ui.banner("КРЫСИНЫЙ КОРОЛЬ!", "Не дай ему дойти", Style.BAD, 1.6)
+	enemies.spawn(Enemies.Kind.BOSS, 0.0, Geo.SPAWN_Z - 4.0, level, 1.0, squad.heat() * balance.boss_heat_seconds)
+	ui.banner("THE RAT KING!", "Don't let him reach you", Style.BAD, 1.6)
 	ui.set_boss(true, 1.0)
 	sound.play("boss_warn")
 	effects.shake(0.25)
@@ -505,77 +513,95 @@ func _start_boss() -> void:
 
 func _spawn_group() -> void:
 	_group_count += 1
-	var size := mini(balance.group_size + int(level * balance.group_size_growth), balance.group_size_max)
-	size = maxi(1, roundi(size * balance.group_scale))
+	var size := balance.group_size_at(level)
 	var half := Geo.field_half - 0.4
+	# В первых волнах стаи идут ближе к середине, пока игрок учится вести луч.
+	if level < 2:
+		half *= 0.55 + 0.25 * level
 	# На широкой дороге шеренги длиннее.
 	var wide := Geo.field_half / Geo.WALL_X
 	match flavor:
 		Flavor.SWARM:
-			_cluster(rng.randf_range(-half, half), size + 2, Enemies.Kind.FAST, 0.0)
+			_blob(rng.randf_range(-half, half), size + 3, Enemies.Kind.FAST, 0.0)
 		Flavor.HEAVY:
-			enemies.spawn(Enemies.Kind.TANK, rng.randf_range(-half + 0.5, half - 0.5), Geo.SPAWN_Z, level)
+			enemies.spawn(Enemies.Kind.TANK, rng.randf_range(-half + 0.6, half - 0.6), Geo.SPAWN_Z, level)
 			if level >= 5 and rng.randf() < 0.4:
-				enemies.spawn(Enemies.Kind.TANK, rng.randf_range(-half + 0.5, half - 0.5), Geo.SPAWN_Z - 2.5, level)
-			_cluster(rng.randf_range(-half, half), size / 2, Enemies.Kind.NORMAL, 0.0)
+				enemies.spawn(Enemies.Kind.TANK, rng.randf_range(-half + 0.6, half - 0.6), Geo.SPAWN_Z - 2.5, level)
+			_blob(rng.randf_range(-half, half), size / 2, Enemies.Kind.NORMAL, 0.0)
 		Flavor.LINES:
-			_row(mini(size + 2, roundi(6 * wide)), Enemies.Kind.NORMAL)
+			_rows(1 + size / 8, roundi(8 * wide), Enemies.Kind.NORMAL)
 		Flavor.CHARGE:
-			var chargers := 1 + size / 3
+			# Особых крыс немного: каждая опасна сама по себе, их число не растёт со стаей.
+			var chargers := 1 + mini(size / 12, 3)
 			for i in chargers:
 				enemies.spawn(Enemies.Kind.CHARGER, rng.randf_range(-half, half), Geo.SPAWN_Z - i * 1.5, level)
-			_cluster(rng.randf_range(-half, half), size / 2, Enemies.Kind.NORMAL, 0.1)
+			_blob(rng.randf_range(-half, half), size / 2, Enemies.Kind.NORMAL, 0.1)
 		Flavor.JUMP:
-			for i in 1 + size / 2:
-				enemies.spawn(Enemies.Kind.JUMPER, rng.randf_range(-half, half), Geo.SPAWN_Z - rng.randf_range(0.0, 2.0), level)
+			for i in 2 + mini(size / 6, 6):
+				enemies.spawn(Enemies.Kind.JUMPER, rng.randf_range(-half, half), Geo.SPAWN_Z - rng.randf_range(0.0, 3.0), level)
+			_blob(rng.randf_range(-half, half), size / 2, Enemies.Kind.NORMAL, 0.0)
 		Flavor.BROOD:
 			if _group_count % 3 == 1:
-				enemies.spawn(Enemies.Kind.SPAWNER, rng.randf_range(-half + 0.6, half - 0.6), Geo.SPAWN_Z, level)
+				enemies.spawn(Enemies.Kind.SPAWNER, rng.randf_range(-half + 0.7, half - 0.7), Geo.SPAWN_Z, level)
 			else:
-				_cluster(rng.randf_range(-half, half), size, Enemies.Kind.NORMAL, 0.15)
+				_blob(rng.randf_range(-half, half), size, Enemies.Kind.NORMAL, 0.2)
 		Flavor.PINCER:
-			var side := maxi(1, size / 2 + 1)
-			_cluster(-half + 0.5, side, Enemies.Kind.NORMAL, 0.2)
-			_cluster(half - 0.5, side, Enemies.Kind.NORMAL, 0.2)
+			var side := maxi(2, size / 2 + 1)
+			_blob(-half + 0.6, side, Enemies.Kind.NORMAL, 0.2)
+			_blob(half - 0.6, side, Enemies.Kind.NORMAL, 0.2)
 		Flavor.WALL:
 			if _group_count % 2 == 1:
-				_row(mini(size + 4, roundi(8 * wide)), Enemies.Kind.NORMAL)
+				_rows(2 + size / 6, roundi(9 * wide), Enemies.Kind.NORMAL)
 				if level >= 4 and rng.randf() < 0.5:
-					enemies.spawn(Enemies.Kind.TANK, rng.randf_range(-1.0, 1.0), Geo.SPAWN_Z - 1.5, level)
+					enemies.spawn(Enemies.Kind.TANK, rng.randf_range(-1.0, 1.0), Geo.SPAWN_Z - 3.0, level)
 		_:
 			var roll := rng.randf()
-			var fast_share := minf(0.3, 0.08 * level)
+			var fast_share := minf(0.3, 0.06 * level)
 			if roll < 0.6 or level == 0:
-				_cluster(rng.randf_range(-half, half), size, Enemies.Kind.NORMAL, fast_share)
+				_blob(rng.randf_range(-half, half), size, Enemies.Kind.NORMAL, fast_share)
 			elif roll < 0.8:
-				_row(mini(size + 1, roundi(6 * wide)), Enemies.Kind.NORMAL)
+				_rows(1 + size / 10, mini(size + 2, roundi(8 * wide)), Enemies.Kind.NORMAL)
 			else:
-				_column(rng.randf_range(-half, half), size + 1)
+				_column(rng.randf_range(-half, half), size)
 			if level >= 2 and rng.randf() < minf(0.35, 0.1 * (level - 1)):
-				enemies.spawn(Enemies.Kind.TANK, rng.randf_range(-half + 0.5, half - 0.5), Geo.SPAWN_Z - 2.0, level)
-			if level >= 3 and rng.randf() < 0.2:
+				enemies.spawn(Enemies.Kind.TANK, rng.randf_range(-half + 0.6, half - 0.6), Geo.SPAWN_Z - 2.0, level)
+			if level >= 3 and rng.randf() < 0.25:
 				var extra := Enemies.Kind.CHARGER if rng.randf() < 0.5 else Enemies.Kind.JUMPER
 				enemies.spawn(extra, rng.randf_range(-half, half), Geo.SPAWN_Z - 1.0, level)
 
 
-func _cluster(center: float, count: int, kind: int, fast_share: float) -> void:
+## Стая: крысы плотной кучей по «спирали подсолнуха» (так они не налезают
+## друг на друга), часть — быстрые.
+func _blob(center: float, count: int, kind: int, fast_share: float) -> void:
+	var s: float = 0.33 * Enemies.SCALE[kind]
+	var radius := s * sqrt(float(count))
 	for i in count:
 		var k := kind
 		if kind == Enemies.Kind.NORMAL and rng.randf() < fast_share:
 			k = Enemies.Kind.FAST
-		enemies.spawn(k, center + rng.randf_range(-0.55, 0.55), Geo.SPAWN_Z - rng.randf_range(0.0, 1.8), level)
+		var r := s * sqrt(i + 0.5)
+		var a := i * 2.39996323
+		var x := center + r * cos(a) + rng.randf_range(-0.05, 0.05)
+		var z := Geo.SPAWN_Z - radius + r * sin(a) * 1.2
+		enemies.spawn(k, x, z, level)
 
 
-func _row(count: int, kind: int) -> void:
-	var half := Geo.field_half - 0.4
-	for i in count:
-		var t := 0.5 if count == 1 else float(i) / (count - 1)
-		enemies.spawn(kind, lerpf(-half, half, t), Geo.SPAWN_Z - rng.randf_range(0.0, 0.3), level)
+## Шеренги поперёк дороги, одна за другой. Сначала они уже луча, с волнами
+## расходятся на всю ширину — тогда нужен широкий луч или быстрые руки.
+func _rows(lines: int, per_line: int, kind: int) -> void:
+	var half := minf(Geo.field_half - 0.35, 1.1 + 0.3 * level)
+	per_line = maxi(3, mini(per_line, roundi(half * 2.0 / 0.5)))
+	for line in lines:
+		var shift := 0.5 * (line % 2) / maxf(per_line - 1, 1)
+		for i in per_line:
+			var t := 0.5 if per_line == 1 else clampf(float(i) / (per_line - 1) + shift * 0.5, 0.0, 1.0)
+			enemies.spawn(kind, lerpf(-half, half, t), Geo.SPAWN_Z - line * 1.3 - rng.randf_range(0.0, 0.25), level)
 
 
+## Колонна гуськом.
 func _column(x: float, count: int) -> void:
 	for i in count:
-		enemies.spawn(Enemies.Kind.NORMAL, x + rng.randf_range(-0.1, 0.1), Geo.SPAWN_Z - i * 0.9, level)
+		enemies.spawn(Enemies.Kind.NORMAL, x + rng.randf_range(-0.12, 0.12), Geo.SPAWN_Z - i * 1.15, level)
 
 
 # ---------- три полосы: панели и ящики ----------
@@ -592,7 +618,7 @@ func _side_events(dt: float) -> void:
 	if both or gate_turn:
 		lanes.spawn_gate(level)
 	if both or not gate_turn:
-		var reward := Lanes.Reward.FIRE_RATE if _crates_spawned == 0 else _pick_reward()
+		var reward := Lanes.Reward.HEAT if _crates_spawned == 0 else _pick_reward()
 		lanes.spawn_crate(level, reward)
 		_crates_spawned += 1
 
@@ -600,14 +626,14 @@ func _side_events(dt: float) -> void:
 func _pick_reward() -> int:
 	var options: Array[int] = []
 	var weights: Array[float] = []
-	if squad.fire_rate_level < balance.fire_rate_max_level:
-		options.append(Lanes.Reward.FIRE_RATE)
+	if squad.reach_level < balance.reach_max_level:
+		options.append(Lanes.Reward.REACH)
+		weights.append(2.5)
+	if squad.heat_level < balance.heat_max_level:
+		options.append(Lanes.Reward.HEAT)
 		weights.append(3.0)
-	if squad.damage_level < balance.damage_max_level:
-		options.append(Lanes.Reward.DAMAGE)
-		weights.append(3.0)
-	if squad.spread_level < balance.spread_max_level:
-		options.append(Lanes.Reward.SPREAD)
+	if squad.width_level < balance.width_max_level:
+		options.append(Lanes.Reward.WIDTH)
 		weights.append(2.0)
 	options.append(Lanes.Reward.REINFORCE)
 	weights.append(balance.reinforce_weight)
@@ -622,7 +648,7 @@ func _pick_reward() -> int:
 	return options[-1]
 
 
-## Сколько бойцов приходит подмогой и после победы над боссом.
+## Сколько людей приходит подмогой и после победы над королём.
 func _reinforcement_size() -> int:
 	if mode == Mode.LANES:
 		return maxi(1, roundi(balance.gate_max_at(level)))
@@ -631,16 +657,16 @@ func _reinforcement_size() -> int:
 
 func _apply_upgrade(reward: int) -> void:
 	match reward:
-		Lanes.Reward.FIRE_RATE:
-			squad.fire_rate_level = mini(squad.fire_rate_level + 1, balance.fire_rate_max_level)
-		Lanes.Reward.DAMAGE:
-			squad.damage_level = mini(squad.damage_level + 1, balance.damage_max_level)
-		Lanes.Reward.SPREAD:
-			squad.spread_level = mini(squad.spread_level + 1, balance.spread_max_level)
+		Lanes.Reward.REACH:
+			squad.reach_level = mini(squad.reach_level + 1, balance.reach_max_level)
+		Lanes.Reward.HEAT:
+			squad.heat_level = mini(squad.heat_level + 1, balance.heat_max_level)
+		Lanes.Reward.WIDTH:
+			squad.width_level = mini(squad.width_level + 1, balance.width_max_level)
 		Lanes.Reward.REINFORCE:
 			squad.add(maxi(1, roundi(balance.reinforce_share * _reinforcement_size())))
 			max_squad = maxi(max_squad, squad.count)
-	ui.set_upgrades([squad.fire_rate_level, squad.damage_level, squad.spread_level])
+	ui.set_upgrades([squad.reach_level, squad.heat_level, squad.width_level])
 
 
 # ---------- одна полоса: двери ----------
@@ -662,7 +688,7 @@ func on_door_hit(good: bool, share: float) -> void:
 	sound.play("pump", (0.75 + share * 0.9) if good else (1.4 - share * 0.9))
 
 
-## Ряд дверей дошёл до отряда: каждая часть толпы получает то, через что прошла.
+## Ряд дверей дошёл до толпы: каждая часть толпы получает то, через что прошла.
 func on_doors_crossed(row: Doors.Row) -> void:
 	var edges := doors.row_edges(row)
 	var fractions := squad.crowd_fractions(edges)
@@ -684,7 +710,7 @@ func on_doors_crossed(row: Doors.Row) -> void:
 				change += gain
 				effects.text("+%d" % gain, pos, Style.GOOD, 130)
 			Doors.Kind.MUL:
-				var gain := mini(part * (d.value - 1), d.cap)
+				var gain := mini(part, d.cap)
 				change += gain
 				if gain > 0:
 					effects.text("+%d" % gain, pos, Style.GOOD, 150)
@@ -694,7 +720,7 @@ func on_doors_crossed(row: Doors.Row) -> void:
 				if loss > 0:
 					effects.text("-%d" % loss, pos, Style.BAD, 130)
 			Doors.Kind.DIV:
-				var loss := part - ceili(float(part) / d.value)
+				var loss := mini(part - ceili(float(part) / 2.0), d.cap)
 				change -= loss
 				if loss > 0:
 					effects.text("-%d" % loss, pos, Style.BAD, 130)
@@ -702,18 +728,18 @@ func on_doors_crossed(row: Doors.Row) -> void:
 				var reward := Doors.reward_of(d.kind)
 				var color: Color = Lanes.REWARD_COLORS[reward]
 				if d.locked:
-					effects.text("закрыто", pos, Color(1, 1, 1, 0.8), 70, 1.0)
+					effects.text("locked", pos, Color(1, 1, 1, 0.8), 70, 1.0)
 				elif f >= 0.5:
 					_apply_upgrade(reward)
 					upgrades_taken += 1
 					upgraded = true
 					effects.text("%s +1" % Lanes.REWARD_NAMES[reward], pos + Vector3(0.0, 0.4, 0.0), color, 100, 1.2)
 				else:
-					effects.text("мало людей", pos, Color(color, 0.8), 70, 1.0)
+					effects.text("too few", pos, Color(color, 0.8), 70, 1.0)
 	squad.set_count(total + change)
 	max_squad = maxi(max_squad, squad.count)
 	if change > 0:
-		effects.burst(Vector3(squad.position.x, 0.3, 0.6), Style.GOOD, mini(14 + change, 40), 3.0, 0.11, 6.0, 0.8)
+		effects.burst(Vector3(squad.cart_x, 0.3, squad.cart_z - 1.0), Style.GOOD, mini(14 + change, 40), 3.0, 0.11, 6.0, 0.8)
 		sound.play("gate_good")
 	elif change < 0:
 		_loss_effects()
@@ -723,31 +749,32 @@ func on_doors_crossed(row: Doors.Row) -> void:
 	if upgraded:
 		sound.play("token")
 	if _tutorial and parts_used > 1:
-		_tutorial_once("split", "Толпа разделилась: каждая часть получает то, через какую дверь прошла")
+		_tutorial_once("split", "The crowd split: each part gets what its door gives")
 
 
 # ---------- события от систем ----------
 
-func on_enemy_killed(kind: int, pos: Vector3, radius: float, color: Color) -> void:
+func on_enemy_killed(kind: int, pos: Vector3, size: float, ash: Color) -> void:
 	kills += 1
-	effects.splat(pos, color, radius)
-	sound.play("squeak", rng.randf_range(0.9, 1.25) / (1.0 + radius * 0.5))
+	effects.burn_death(pos, ash, size)
+	sound.play("squeak", rng.randf_range(0.9, 1.25) / (1.0 + size * 0.3))
 	if kind == Enemies.Kind.BOSS:
 		_boss_defeated(pos)
 	elif kind == Enemies.Kind.TANK or kind == Enemies.Kind.SPAWNER:
-		effects.shake(0.12)
+		effects.shake(0.1)
 
 
-func on_breach(kind: int, hp_left: float, pos: Vector3, radius: float, color: Color) -> void:
-	# Босс считается так же, как все: почти добитый босс оставляет шанс выжить.
+func on_breach(kind: int, hp_left: float, pos: Vector3, size: float, ash: Color) -> void:
+	# Король считается так же, как все: почти сожжённый король оставляет шанс выжить.
 	var loss := maxi(1, ceili(hp_left / balance.soldier_value_at(level)))
 	loss = mini(loss, squad.count)
 	lost += loss
+	lost_by_kind[kind] = lost_by_kind.get(kind, 0) + loss
 	squad.add(-loss)
-	effects.splat(Vector3(pos.x, 0.0, 0.3), color, radius)
+	effects.burst(Vector3(pos.x, 0.0, Squad.FRONT_Z), ash, 6, 2.5, 0.1 * size, 3.0, 0.5)
 	_loss_effects()
-	effects.text("-%d" % loss, squad.position + Vector3(0.0, 1.9, 0.0), Style.BAD, 130)
-	effects.shake(0.12 + minf(loss, 20.0) * 0.02)
+	effects.text("-%d" % loss, Vector3(squad.cart_x, 2.6, squad.cart_z - 1.0), Style.BAD, 130)
+	effects.shake(0.1 + minf(loss, 20.0) * 0.02)
 	if kind == Enemies.Kind.BOSS:
 		sound.play("bomb")
 		ui.flash(Style.BAD, 0.35)
@@ -755,10 +782,10 @@ func on_breach(kind: int, hp_left: float, pos: Vector3, radius: float, color: Co
 		sound.play("loss", rng.randf_range(0.9, 1.1))
 	_vibrate(25)
 	if _tutorial and _tutorial_stage < 9:
-		_tutorial_once("breach", "Не пропускай крыс: каждая, что дошла, уносит людей")
+		_tutorial_once("breach", "Don't let rats through: each one that reaches you takes people")
 
 
-## Брызги там, где пропали бойцы.
+## Пепел там, где пропали люди.
 func _loss_effects() -> void:
 	for p in squad.removed_positions:
 		effects.burst(p, Style.ASH, 4, 2.0, 0.08, 3.0, 0.5)
@@ -772,9 +799,9 @@ func on_gate_taken(value: int, _pos: Vector3) -> void:
 	if value == 0:
 		return
 	squad.add(value)
-	var top := squad.position + Vector3(0.0, 1.9, 0.0)
+	var top := Vector3(squad.cart_x, 2.6, squad.cart_z - 1.0)
 	if value > 0:
-		effects.burst(squad.position + Vector3(0.0, 0.2, 0.0), Style.GOOD, 26, 3.0, 0.11, 6.0, 0.8)
+		effects.burst(Vector3(squad.cart_x, 0.2, squad.cart_z - 1.0), Style.GOOD, 26, 3.0, 0.11, 6.0, 0.8)
 		effects.text("+%d" % value, top, Style.GOOD, 140)
 		sound.play("gate_good")
 	else:
@@ -806,7 +833,7 @@ func on_token_taken(reward: int, pos: Vector3) -> void:
 		title += " +1"
 		sound.play("token")
 	effects.burst(Vector3(pos.x, 0.4, 0.0), color, 30, 3.5, 0.11, 6.0, 0.8)
-	effects.text(title, squad.position + Vector3(0.0, 2.2, 0.0), color, 110, 1.2)
+	effects.text(title, Vector3(squad.cart_x, 2.9, squad.cart_z - 1.0), color, 110, 1.2)
 	_apply_upgrade(reward)
 
 
@@ -815,11 +842,11 @@ func _boss_defeated(pos: Vector3) -> void:
 	var reinforcements := _reinforcement_size()
 	squad.add(reinforcements)
 	var options: Array[int] = []
-	if squad.damage_level < balance.damage_max_level:
-		options.append(Lanes.Reward.DAMAGE)
-	if squad.fire_rate_level < balance.fire_rate_max_level:
-		options.append(Lanes.Reward.FIRE_RATE)
-	var subtitle := "+%d человек" % reinforcements
+	if squad.heat_level < balance.heat_max_level:
+		options.append(Lanes.Reward.HEAT)
+	if squad.reach_level < balance.reach_max_level:
+		options.append(Lanes.Reward.REACH)
+	var subtitle := "+%d people" % reinforcements
 	if not options.is_empty():
 		var reward: int = options[rng.randi_range(0, options.size() - 1)]
 		_apply_upgrade(reward)
@@ -827,8 +854,8 @@ func _boss_defeated(pos: Vector3) -> void:
 		subtitle += " · %s +1" % Lanes.REWARD_NAMES[reward]
 	if mode == Mode.ROAD:
 		doors.reward_next = true
-		subtitle += " · впереди ×2"
-	ui.banner("КОРОЛЬ ПОВЕРЖЕН!", subtitle, Style.GOLD, 1.8)
+		subtitle += " · ×2 ahead"
+	ui.banner("THE KING BURNS!", subtitle, Style.GOLD, 1.8)
 	ui.flash(Style.GOLD, 0.45)
 	effects.burst(pos + Vector3(0.0, 1.0, 0.0), Style.GOLD, 60, 7.0, 0.16, 8.0, 1.1)
 	effects.shake(0.7)
@@ -840,7 +867,7 @@ func _boss_defeated(pos: Vector3) -> void:
 		_slowmo_until = Time.get_ticks_msec() + 650
 
 
-## Отряд прошёл мимо тёмного фонаря за рекордом — фонарь загорается.
+## Толпа прошла мимо тёмного фонаря за рекордом — фонарь загорается.
 func _on_lamp_lit(pos: Vector3) -> void:
 	if state != State.PLAYING:
 		return
@@ -881,7 +908,7 @@ func _build_record_marker() -> void:
 	pool.position.y = 0.03
 	_record_marker.add_child(pool)
 	var label := Style.label3d(120, Style.CANDLE)
-	label.text = "РЕКОРД"
+	label.text = "RECORD"
 	label.position = Vector3(0.0, 2.3, 0.0)
 	_record_marker.add_child(label)
 	_record_marker.visible = false
@@ -899,8 +926,8 @@ func _update_record_marker() -> void:
 	_record_marker.visible = _record_marker.position.z < 10.0
 	if ahead <= 0.0 and not _record_passed:
 		_record_passed = true
-		ui.banner("НОВЫЙ РЕКОРД!", "", Style.GOLD, 1.2)
-		effects.burst(Vector3(squad.position.x, 1.0, -0.5), Style.GOLD, 40, 5.0, 0.13, 7.0, 0.9)
+		ui.banner("NEW RECORD!", "", Style.GOLD, 1.2)
+		effects.burst(Vector3(squad.cart_x, 1.0, -0.5), Style.GOLD, 40, 5.0, 0.13, 7.0, 0.9)
 		sound.play("record")
 		_vibrate(50)
 
@@ -932,21 +959,21 @@ func _tutorial_step(dt: float) -> void:
 			if mode == Mode.LANES:
 				var gate := lanes.nearest_gate()
 				if gate != null and gate.node.position.z > -38.0:
-					_show_hint("Слева — часовни. Стреляй в витраж, чтобы число выросло, и пройди через него")
+					_show_hint("Left lane: chapels. Shine the lantern on the glass to raise the number, then walk through")
 					_tutorial_stage = 2
 			else:
 				var row := doors.next_row()
 				if row != null and row.node.position.z > -38.0:
-					_show_hint("Стреляй в двери: хорошая расширяется, плохая сужается. Встань напротив нужной")
+					_show_hint("Shine on the doors: good ones grow, bad ones shrink. Walk through the one you want")
 					_tutorial_stage = 3
 		2:
 			var crate := lanes.nearest_crate()
 			if crate != null and crate.node.position.z > -38.0 and _tutorial_hint_time > 3.5:
-				_show_hint("Справа — сундуки с улучшениями. Разбей сундук и забери то, что выпало")
+				_show_hint("Right lane: chests with lantern upgrades. Burn one open, then pick up what falls out")
 				_tutorial_stage = 3
 		3:
 			if elapsed > 14.0 and not ui.hint_visible():
-				_show_hint("Крысы боятся огня: в свете толпы они медленнее. Больше людей — шире свет")
+				_show_hint("Rats fear the light and slow down in the beam. More people: a hotter, longer beam")
 				_tutorial_stage = 4
 		4:
 			if elapsed > 30.0:

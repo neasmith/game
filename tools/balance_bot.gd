@@ -13,11 +13,11 @@ extends SceneTree
 ##
 ## Стили:
 ##   idle    — стоит в центре и ничего не делает
-##   fighter — встаёт напротив ближайшего врага, остальное игнорирует
+##   fighter — ведёт луч на ближайшую стаю, остальное игнорирует
 ##   left    — всё время слева (в «трёх полосах» — у панелей)
 ##   right   — всё время справа (в «трёх полосах» — у ящиков)
-##   smart   — воюет, а когда спокойно, качает панели, бьёт ящики или расширяет
-##             лучшую дверь; проходит через лучшую дверь
+##   smart   — жжёт крыс, а когда спокойно, качает панели, жжёт ящики или
+##             освещает лучшую дверь; проходит через лучшую дверь
 ##   human   — как smart, но как живой человек: решает раз в 0,3 с, палец медленнее,
 ##             целится с ошибкой до 0,25 м
 
@@ -151,26 +151,39 @@ func _plan(g: Game, lookahead: float) -> float:
 	return _road_target(g, lookahead)
 
 
+## Куда вести луч: на ближайшую стаю (среднее по крысам в 8 м за ближайшей).
 func _enemy_target(g: Game) -> float:
 	var e := g.enemies
 	var best_z := -INF
-	var x := 0.0
 	for j in e.n:
 		if e.dead[j] == 0 and e.pz[j] > best_z:
 			best_z = e.pz[j]
-			x = e.px[j]
-	var limit := Geo.field_half - 0.5
-	return clampf(x, -limit, limit)
+	var limit := Geo.ROAD_HALF - g.squad.half_width_now
+	if best_z == -INF:
+		return clampf(g.squad.position.x, -limit, limit)
+	var sum := 0.0
+	var weight := 0.0
+	for j in e.n:
+		if e.dead[j] == 0 and e.pz[j] > best_z - 8.0:
+			var w := 1.0 + (e.pz[j] - best_z + 8.0) * 0.25
+			sum += e.px[j] * w
+			weight += w
+	return clampf(sum / weight, -limit, limit)
 
 
-## Сколько секунд полного огня нужно на врагов ближе 26 м (босс не считается).
+## Сколько секунд луча нужно на крыс ближе 26 м (король не считается).
+## Луч жжёт многих сразу, поэтому сумма жизней делится на «сколько горит вместе».
 func _threat_time(g: Game) -> float:
 	var e := g.enemies
-	var threat := 0.0
+	var total := 0.0
+	var strongest := 0.0
+	var near := 0
 	for j in e.n:
 		if e.dead[j] == 0 and j != e.boss and e.pz[j] > -26.0:
-			threat += e.hp[j]
-	return threat / maxf(g.squad.dps(), 0.001)
+			total += e.hp[j]
+			strongest = maxf(strongest, e.hp[j])
+			near += 1
+	return maxf(strongest, total / maxf(1.0, near * 0.35)) / maxf(g.squad.heat(), 0.001)
 
 
 ## Босса видно издалека: если огня на него едва хватает до его прихода, бить его —
@@ -179,7 +192,7 @@ func _boss_target(g: Game, threat_time: float, _fight_x: float) -> float:
 	var e := g.enemies
 	if e.boss < 0 or threat_time > 0.8:
 		return NAN
-	var boss_time := e.hp[e.boss] / maxf(g.squad.dps(), 0.001)
+	var boss_time := e.hp[e.boss] / maxf(g.squad.heat(), 0.001)
 	var arrival := -e.pz[e.boss] / maxf(e.speed[e.boss], 0.001)
 	if boss_time > 0.35 * arrival:
 		var limit := Geo.field_half - 0.5
@@ -202,7 +215,7 @@ func _smart_target(g: Game, lookahead := 0.7) -> float:
 		if gate.shown > 0 and threat_time < 2.5:
 			return Geo.lane_center(Geo.LANE_LEFT)
 		if gate.shown <= 0:
-			return maxf(fight_x, -1.3)
+			return maxf(fight_x, -0.6)
 	var boss_x := _boss_target(g, threat_time, fight_x)
 	if not is_nan(boss_x):
 		return boss_x
@@ -210,19 +223,20 @@ func _smart_target(g: Game, lookahead := 0.7) -> float:
 		return fight_x
 	# Панель дешевле и даёт больше, поэтому сначала она. Ящик — если он не слишком дорогой
 	# и есть время его разбить, пока он едет.
-	if gate != null and not gate.full and gate.node.position.z > -45.0:
-		return -Geo.WALL_X if threat_time > 0.6 else Geo.lane_center(Geo.LANE_LEFT)
+	# Луч широкий: у стенки он светит и на панель, и на часть середины.
+	if gate != null and not gate.full and gate.node.position.z > -g.squad.reach() - 4.0:
+		return -1.2 if threat_time > 0.6 else -Geo.WALL_X - 0.4
 	if crate != null and not crate.broken and crate.node.position.z > -45.0:
-		var break_time := crate.hp / maxf(g.squad.dps(), 0.001)
+		var break_time := crate.hp / maxf(g.squad.heat() * 0.85, 0.001)
 		var arrive_time := -crate.node.position.z / speed
-		if break_time < 0.6 * arrive_time:
-			return Geo.WALL_X if threat_time > 0.6 else Geo.lane_center(Geo.LANE_RIGHT)
+		if break_time < 0.6 * arrive_time and crate.node.position.z > -g.squad.reach() - 4.0:
+			return 1.2 if threat_time > 0.6 else Geo.WALL_X + 0.4
 	return fight_x
 
 
-## «Одна полоса»: дверь стоит за врагами, поэтому сначала воевать — промахи
-## всё равно попадают в дверь за спинами врагов. Когда рядом никого — встать
-## напротив лучшей двери и расширять её. Перед самым рядом — войти в лучшую дверь.
+## «Одна полоса»: луч проходит двери насквозь, поэтому сначала жечь крыс —
+## дверь за ними светлеет заодно. Когда рядом никого — встать напротив лучшей
+## двери и светить на неё. Перед самым рядом — войти в лучшую дверь.
 func _road_target(g: Game, lookahead := 0.7) -> float:
 	var fight_x := _enemy_target(g)
 	var threat_time := _threat_time(g)
@@ -261,17 +275,17 @@ func _best_door_x(g: Game, row: Doors.Row) -> float:
 			Doors.Kind.ADD:
 				score = d.value
 			Doors.Kind.MUL:
-				score = count * (d.value - 1) * 0.9
+				score = mini(count, d.cap) * 0.9
 			Doors.Kind.SUB:
 				score = -d.value
 			Doors.Kind.DIV:
-				score = -count * 0.5
+				score = -mini(count / 2, d.cap)
 			_:
 				score = 6.0 + count * 0.2
 				if d.locked:
 					# Запертую стоит брать, только если замок успеем прострелить.
 					var arrive := -row.node.position.z / g.balance.world_speed_at(g.level)
-					if d.lock_hp / maxf(g.squad.dps(), 0.001) > 0.5 * arrive:
+					if d.lock_hp / maxf(g.squad.heat(), 0.001) > 0.5 * arrive:
 						score = 0.0
 		# Узкую дверь труднее попасть всей толпой.
 		score *= 0.6 + d.share
@@ -284,8 +298,9 @@ func _best_door_x(g: Game, row: Doors.Row) -> float:
 
 # ---------- забег по волнам ----------
 
-## Давление волны — сколько жизни врагов пришло за волну, делённое на то,
-## сколько отряд мог выбить за это время. Больше 1 — огня не хватает даже без панелей.
+## Давление волны — сколько жизни крыс пришло за волну, делённое на то,
+## сколько луч выжег бы за это время по одной крысе. Луч жжёт многих сразу,
+## поэтому давление выше 1 ещё не значит поражение.
 func _trace(strategy: String, seed_value: int, overrides: Array) -> void:
 	var packed: PackedScene = load("res://scenes/main.tscn")
 	var game: Game = _make_game(packed, overrides)
@@ -296,38 +311,36 @@ func _trace(strategy: String, seed_value: int, overrides: Array) -> void:
 	var t0 := 0.0
 	var hp0 := 0.0
 	var lost0 := 0
-	var dps_sum := 0.0
+	var kills0 := 0
+	var heat_sum := 0.0
 	var frames := 0
-	var fired0 := 0.0
-	var enemy0 := 0.0
-	var side0 := 0.0
-	print("волна   время  отряд   урон/с  давление  потери  ур.(ск/ур/рз)  огонь: враги/бока/мимо")
+	print("волна   время  толпа    жар  длина ширина  давление  убито потери  ур.(дл/жар/шир)")
 	while game.state == Game.State.PLAYING and game.elapsed < MAX_TIME:
 		_steer(game, strategy)
 		await process_frame
-		dps_sum += game.squad.dps()
+		heat_sum += game.squad.heat()
 		frames += 1
 		if game.level != wave or game.state != Game.State.PLAYING:
-			var dps := dps_sum / maxi(frames, 1)
+			var heat := heat_sum / maxi(frames, 1)
 			var span := game.elapsed - t0
-			var pressure := (game.enemies.spawned_hp - hp0) / maxf(dps * span, 0.001)
-			var b := game.bullets
-			var fired := maxf(b.fired_damage - fired0, 0.001)
-			var to_enemies := (b.enemy_damage - enemy0) / fired
-			var to_sides := (b.side_damage - side0) / fired
-			print("%4d %7.0f %6d %8.0f %8.2f %7d   %d/%d/%d          %3d%% / %3d%% / %3d%%" % [wave + 1, game.elapsed, game.squad.count, dps, pressure,
-				game.lost - lost0, game.squad.fire_rate_level, game.squad.damage_level, game.squad.spread_level,
-				roundi(to_enemies * 100), roundi(to_sides * 100), roundi((1.0 - to_enemies - to_sides) * 100)])
-			fired0 = b.fired_damage
-			enemy0 = b.enemy_damage
-			side0 = b.side_damage
+			var pressure := (game.enemies.spawned_hp - hp0) / maxf(heat * span, 0.001)
+			print("%4d %7.0f %6d %6.1f %6.1f %6.2f %8.2f %6d %6d   %d/%d/%d" % [wave + 1, game.elapsed, game.squad.count, heat,
+				game.squad.reach(), game.squad.beam_half_width(), pressure, game.kills - kills0, game.lost - lost0,
+				game.squad.reach_level, game.squad.heat_level, game.squad.width_level])
+			if game.lost - lost0 > 15:
+				var names := ["обычные", "быстрые", "толстые", "король", "прыгуны", "тараны", "матки"]
+				var parts := []
+				for k in game.lost_by_kind:
+					parts.append("%s %d" % [names[k], game.lost_by_kind[k]])
+				print("        потери с начала по видам: ", ", ".join(parts), " | волна: ", Game.FLAVOR_NAMES[game.flavor])
 			wave = game.level
 			t0 = game.elapsed
 			hp0 = game.enemies.spawned_hp
 			lost0 = game.lost
-			dps_sum = 0.0
+			kills0 = game.kills
+			heat_sum = 0.0
 			frames = 0
-	print("конец: %.0f с, волна %d, потеряно бойцов %d, монет %d" % [game.elapsed, game.level + 1, game.lost, game.coins_earned])
+	print("конец: %.0f с, волна %d, потеряно людей %d, сожжено крыс %d, монет %d" % [game.elapsed, game.level + 1, game.lost, game.kills, game.coins_earned])
 	quit()
 
 
@@ -349,7 +362,7 @@ func _shots(marks_text: String, strategy: String, overrides: Array) -> void:
 		await process_frame
 		if game.elapsed >= marks[0]:
 			root.get_texture().get_image().save_png("user://shot_%d.png" % int(marks[0]))
-			print("t=%d волна=%d отряд=%d пуль=%d врагов=%d" % [int(game.elapsed), game.level + 1, game.squad.count, game.bullets.n, game.enemies.n])
+			print("t=%d волна=%d толпа=%d крыс=%d" % [int(game.elapsed), game.level + 1, game.squad.count, game.enemies.n])
 			marks.pop_front()
 	print("снимки: ", ProjectSettings.globalize_path("user://"))
 	quit()

@@ -27,6 +27,7 @@ const LAMP_POOL := 14
 const ROAD_SHADER := """
 shader_type spatial;
 render_mode cull_back;
+#BEAM
 
 uniform float scroll = 0.0;
 uniform float lanes_on = 1.0;
@@ -77,8 +78,8 @@ void fragment() {
 	float edge = sqrt(d2) - sqrt(d1);
 	float stone = smoothstep(0.025, 0.09, edge);
 	float h = hash1(id);
-	vec3 warm = vec3(0.34, 0.31, 0.29);
-	vec3 cool = vec3(0.27, 0.28, 0.31);
+	vec3 warm = vec3(0.2, 0.185, 0.175);
+	vec3 cool = vec3(0.16, 0.17, 0.19);
 	vec3 col = mix(cool, warm, h) * (0.72 + 0.36 * hash1(id + 7.3));
 	if (lanes_on > 0.5) {
 		if (wpos.x < -wall_x) {
@@ -89,8 +90,11 @@ void fragment() {
 	}
 	float to_edge = road_half - abs(wpos.x);
 	col *= mix(0.55, 1.0, smoothstep(0.0, 0.6, to_edge));
-	ALBEDO = mix(vec3(0.05, 0.05, 0.06), col, stone);
+	ALBEDO = mix(vec3(0.03, 0.03, 0.035), col, stone);
 	ROUGHNESS = mix(1.0, 0.75, stone);
+	float rim;
+	float lit = beam_mask(wpos, rim);
+	EMISSION = (ALBEDO * lit + rim * 0.05) * beam_c.rgb * beam_c.a;
 	vec2 slope = -rel * (1.0 - smoothstep(0.0, 0.35, edge)) * 1.2 * stone;
 	vec3 nw = normalize(vec3(slope.x / 3.4, 1.0, slope.y / 4.0) * vec3(3.4, 1.0, 4.0) * vec3(0.3, 1.0, 0.3));
 	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
@@ -100,6 +104,7 @@ void fragment() {
 const GROUND_SHADER := """
 shader_type spatial;
 render_mode cull_back;
+#BEAM
 
 uniform float scroll = 0.0;
 varying vec3 wpos;
@@ -127,18 +132,21 @@ void vertex() {
 void fragment() {
 	vec2 p = vec2(wpos.x, wpos.z - scroll);
 	float n = noise(p * 0.35, 14.0) * 0.6 + noise(p * 1.3, 52.0) * 0.4;
-	vec3 dirt = vec3(0.1, 0.09, 0.085);
-	vec3 moss = vec3(0.065, 0.115, 0.11);
+	vec3 dirt = vec3(0.07, 0.063, 0.06);
+	vec3 moss = vec3(0.045, 0.08, 0.077);
 	vec3 col = mix(dirt, moss, smoothstep(0.38, 0.68, n));
 	col *= 0.8 + 0.35 * noise(p * 4.0, 160.0);
 	ALBEDO = col;
 	ROUGHNESS = 1.0;
+	float rim;
+	EMISSION = col * beam_mask(wpos, rim) * beam_c.rgb * beam_c.a;
 }
 """
 
 const WALL_SHADER := """
 shader_type spatial;
 render_mode cull_back;
+#BEAM
 
 uniform float scroll = 0.0;
 varying vec3 wpos;
@@ -165,6 +173,8 @@ void fragment() {
 	vec3 stone = vec3(0.4, 0.4, 0.45) * (0.72 + 0.4 * h);
 	ALBEDO = mix(vec3(0.07, 0.07, 0.08), stone, m);
 	ROUGHNESS = 0.9;
+	float rim;
+	EMISSION = ALBEDO * beam_mask(vec3(wpos.x, 0.0, wpos.z), rim) * beam_c.rgb * beam_c.a * 0.6;
 }
 """
 
@@ -405,7 +415,7 @@ func _lamp(lit: bool) -> ArrayMesh:
 func _shader_material(code: String) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	var shader := Shader.new()
-	shader.code = code
+	shader.code = code.replace("#BEAM", Beam.GLSL)
 	mat.shader = shader
 	return mat
 
@@ -418,6 +428,7 @@ func _build_static() -> void:
 	ground_mesh.material = _ground_mat
 	ground.mesh = ground_mesh
 	ground.position = Vector3(0.0, -0.03, -100.0)
+	ground.layers = Beam.GROUND_LAYER
 	add_child(ground)
 
 	_road_mat = _shader_material(ROAD_SHADER)
@@ -429,6 +440,7 @@ func _build_static() -> void:
 	road_mesh.material = _road_mat
 	road.mesh = road_mesh
 	road.position = Vector3(0.0, 0.0, (ROAD_FROM + ROAD_TO) * 0.5)
+	road.layers = Beam.GROUND_LAYER
 	add_child(road)
 
 	# Стенки между полосами: кладка рисуется шейдером и едет вместе с дорогой.
@@ -444,6 +456,7 @@ func _build_static() -> void:
 		wall_mesh.material = _wall_mat
 		wall.mesh = wall_mesh
 		wall.position = Vector3(side * Geo.WALL_X, 0.23, wall_z)
+		wall.layers = Beam.GROUND_LAYER
 		_lanes_static.add_child(wall)
 		# Столбик с фонариком там, где стенка кончается.
 		var post := MeshKit.new()
