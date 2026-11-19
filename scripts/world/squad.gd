@@ -14,8 +14,9 @@ extends Node3D
 ## Фонарь на повозке — оружие. Чем больше людей, тем жарче, длиннее и шире луч
 ## (растёт медленнее числа людей). Улучшения прибавляют жар, длину и ширину.
 ##
-## Люди — два MultiMesh (горожанка и старик) с моделями из Tripo. Бег и наклон
-## считает видеокарта, процессор двигает только точки.
+## Люди — три MultiMesh: горожанка и старик (Tripo, без костей: покачиваются
+## шейдером) и горожанин (Meshy, настоящие ходьба и бег, запечённые в текстуру).
+## Анимацию считает видеокарта, процессор двигает только точки.
 
 const GOLDEN_ANGLE := 2.39996323
 ## Ёмкость буфера каждой модели.
@@ -25,8 +26,13 @@ const FRONT_Z := -0.45
 const BREACH_Z := -0.25
 ## 12 чисел положения, 4 — цвет, 4 — свои данные (фаза, наклон).
 const STRIDE := 20
-## Доля стариков в толпе.
-const OLD_SHARE := 0.38
+## Доли стариков и горожан с анимацией в толпе; остальные — горожанки.
+const OLD_SHARE := 0.28
+const MAN_SHARE := 0.36
+const MODELS := 3
+## Шагов в секунду у ходьбы и бега (длина клипов 1,03 и 0,63 с).
+const WALK_RATE := 0.97
+const RUN_RATE := 1.58
 const PERSON_SCALE := 1.0
 
 ## Повозка: модель длиной 1 растягивается в CART_SCALE раз и разворачивается
@@ -85,6 +91,10 @@ var _tint := PackedColorArray()
 var _buffer := PackedFloat32Array()
 var _multimeshes: Array[MultiMesh] = []
 var _materials: Array[ShaderMaterial] = []
+var _vat_material: ShaderMaterial
+## Сколько шагов прошла анимированная толпа и насколько она бежит (0..1).
+var _cycle := 0.0
+var _run_mix := 0.0
 var _rng := RandomNumberGenerator.new()
 var _time := 0.0
 var _label: Label3D
@@ -119,22 +129,28 @@ func setup(game_ref, balance_ref: Balance) -> void:
 		_ph[i] = _rng.randf() * TAU
 		_scale[i] = 1.0
 		_yaw[i] = _rng.randf_range(-0.28, 0.28)
-		_model[i] = 1 if _rng.randf() < OLD_SHARE else 0
+		var r := _rng.randf()
+		_model[i] = 1 if r < OLD_SHARE else (2 if r < OLD_SHARE + MAN_SHARE else 0)
 		# Одежда чуть разная: светлее, темнее, теплее, холоднее, серее.
 		var v := _rng.randf_range(0.78, 1.05)
 		var warm := _rng.randf_range(-0.12, 0.08)
 		var grey := _rng.randf_range(0.0, 0.35)
 		var c := Color(v * (1.0 + warm), v, v * (1.0 - warm))
 		_tint[i] = c.lerp(Color(v, v, v), grey).lerp(Color(v * 0.9, v * 0.95, v * 1.05), _rng.randf_range(0.0, 0.3))
-	# Те, кто тянет повозку: старик и горожанка.
+	# Те, кто тянет повозку: старик и горожанин.
 	_model[0] = 1
-	_model[1] = 0
+	_model[1] = 2
 	_yaw[0] = 0.0
 	_yaw[1] = 0.0
 
-	for path in [Models.WOMAN, Models.OLDMAN]:
-		var mesh := Models.mesh_with(path, Models.PEOPLE_SHADER)
-		_materials.append(mesh.surface_get_material(0) as ShaderMaterial)
+	for m in MODELS:
+		var mesh: Mesh
+		if m == 2:
+			mesh = Models.vat_mesh(Models.TOWNSMAN, Models.TOWNSMAN_VAT)
+			_vat_material = mesh.surface_get_material(0) as ShaderMaterial
+		else:
+			mesh = Models.mesh_with([Models.WOMAN, Models.OLDMAN][m], Models.PEOPLE_SHADER)
+			_materials.append(mesh.surface_get_material(0) as ShaderMaterial)
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_colors = true
@@ -149,7 +165,7 @@ func setup(game_ref, balance_ref: Balance) -> void:
 		node.top_level = true
 		add_child(node)
 		_multimeshes.append(mm)
-	_buffer.resize(2 * CAPACITY * STRIDE)
+	_buffer.resize(MODELS * CAPACITY * STRIDE)
 
 	_cart = MeshInstance3D.new()
 	_cart.mesh = Models.mesh_with(Models.CART, Models.CART_SHADER)
@@ -393,6 +409,11 @@ func animate(delta: float) -> void:
 	var run := 1.0 if running else 0.12
 	for mat in _materials:
 		mat.set_shader_parameter("run_amount", run)
+	# Анимированные: на забеге бегут, в меню и на итогах медленно бредут.
+	_run_mix = move_toward(_run_mix, 1.0 if running else 0.0, dt * 2.0)
+	_cycle = fmod(_cycle + dt * lerpf(WALK_RATE * 0.45, RUN_RATE, _run_mix), 1000.0)
+	_vat_material.set_shader_parameter("cycle", _cycle)
+	_vat_material.set_shader_parameter("run_mix", _run_mix)
 	_animate_cart()
 	var flicker := 1.0 + 0.05 * sin(_time * 13.0) + 0.035 * sin(_time * 29.0 + 1.3)
 	_light.position = lens_position() + Vector3(0.0, 1.3, -0.6)
@@ -417,7 +438,7 @@ func _animate_cart() -> void:
 ## Переносит положения в буферы двух MultiMesh. Человек смотрит вперёд
 ## (модель повёрнута на 180°) и слегка поворачивается туда, куда его тянет.
 func _write_buffers() -> void:
-	var counts := [0, 0]
+	var counts := [0, 0, 0]
 	for i in _n:
 		var m := _model[i]
 		var slot: int = counts[m]
@@ -448,6 +469,6 @@ func _write_buffers() -> void:
 		_buffer[b + 17] = 1.0 if (i < HAULERS.size() and running) else 0.0
 		_buffer[b + 18] = 0.0
 		_buffer[b + 19] = 0.0
-	for m in 2:
+	for m in MODELS:
 		_multimeshes[m].buffer = _buffer.slice(m * CAPACITY * STRIDE, (m + 1) * CAPACITY * STRIDE)
 		_multimeshes[m].visible_instance_count = counts[m]

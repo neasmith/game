@@ -55,6 +55,7 @@ The walls are low, so the beam shines over them. Standing at a wall you can burn
 ## The look
 
 - **Models made with [Tripo](https://www.tripo3d.ai)** from our concept art, in one painted, inked, dark gothic style: the lantern cart, a townswoman, an old man and a rat. They were reduced for phones (cart 6k triangles, people 1.6–1.7k, rat 900) with the tools in `tools/models/`.
+- **First animated townsman** (made with [Meshy](https://www.meshy.ai), rigged there with walk and run clips). A crowd of hundreds is one MultiMesh, which cannot play bones, so the clips are baked into a vertex animation texture: the shader reads each vertex's position and normal for the current frame. Every person has their own phase, so the crowd does not march in step; the crowd runs during a run and slows to a walk in the menu. 1.2k triangles, 24 frames per clip. The townswoman and the old man still only sway until they get rigged too.
 - **Night:** a dark moonlit town, fog, houses with lit windows, dead trees, graveyards. Most of the light comes from the lantern.
 - **The beam lights the stones themselves:** the road, ground and wall shaders read the beam's shape from global shader parameters, so lit cobblestones look lit, not painted over. A spotlight lights the rats, doors and people in the beam.
 - **Lamps along the road are lit up to your record.** Past it they are dark, and your crowd lights each one as it walks by. Braziers and a fallen lantern mark where your best run ended.
@@ -109,8 +110,8 @@ scripts/audio/sound.gd    sound effects and music with a muffled menu mix
 scripts/ui/game_ui.gd     menu, mode switch, shop, HUD, pause, results, hints, vignette
 tools/balance_bot.gd      headless balance bot
 tools/gen_audio.py        sound and music generator
-tools/models/             scripts that prepare Tripo models for the phone
-assets/models/            the four models (GLB)
+tools/models/             scripts that prepare models for the phone (incl. baking animations)
+assets/models/            the models (GLB) and the townsman's animation texture
 assets/                   fonts, SVG icons and interface art, generated sounds
 icon.png                  app icon (1024×1024)
 ```
@@ -129,6 +130,13 @@ Tripo exports heavy models (around 260k triangles) with UV seams that stop a nor
 ```
 python3 tools/models/bake.py rat_tripo.glb rat.glb 900 512
 python3 tools/models/fix_normals.py rat.glb rat.glb
+```
+
+For a rigged character with clips (e.g. from Meshy), `vat.py` simplifies it and bakes the clips into an animation texture; `vat_res.gd` turns that into a Godot resource:
+
+```
+python3 tools/models/vat.py townsman_meshy.glb out townsman Walking,Running 1200 512 24 1.0
+godot --headless --path . -s tools/models/vat_res.gd -- out/townsman_vat.bin res://assets/models/townsman_vat.res
 ```
 
 For models that are already light, `reduce.py in.glb out.glb 1600` simplifies and keeps the original UVs. Needs `trimesh`, `meshoptimizer`, `xatlas`, `scipy`, `Pillow`.
