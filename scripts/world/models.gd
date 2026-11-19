@@ -11,6 +11,16 @@ const CART := "res://assets/models/cart.glb"
 const WOMAN := "res://assets/models/townswoman.glb"
 const OLDMAN := "res://assets/models/oldman.glb"
 const RAT := "res://assets/models/rat.glb"
+## Лёгкая крыса (300 треугольников) для массовки в стаях.
+const RAT_SMALL := "res://assets/models/rat_small.glb"
+
+## Крысы-массовка: каждая настоящая крыса тащит за собой ещё две, нарисованные
+## той же записью MultiMesh (смещение, поворот, размер, оттенок в координатах крысы).
+## В игре их нет — только на экране, чтобы стая выглядела массой.
+const FILLERS := [
+	[Vector3(-0.36, 0.0, -0.42), 0.35, 0.85, 0.85],
+	[Vector3(0.34, 0.0, -0.18), -0.3, 0.8, 1.1],
+]
 
 ## Где у крысы глаза (в координатах модели) — для светящихся точек.
 const RAT_EYES := [Vector3(-0.036, 0.248, 0.398), Vector3(-0.111, 0.247, 0.397)]
@@ -69,7 +79,8 @@ float hash(vec3 p) {
 }
 
 void vertex() {
-	float t = TIME * 15.0 + INSTANCE_CUSTOM.x;
+	// COLOR.a — сдвиг фазы бега у крыс-массовки, чтобы они не шагали в ногу.
+	float t = TIME * 15.0 + INSTANCE_CUSTOM.x + COLOR.a * 6.0;
 	float run = INSTANCE_CUSTOM.y;
 	VERTEX.y += run * 0.03 * abs(sin(t));
 	float tail = clamp((-VERTEX.z - 0.2) * 3.0, 0.0, 1.0);
@@ -105,7 +116,7 @@ shader_type spatial;
 render_mode unshaded, fog_disabled, shadows_disabled, cull_back;
 
 void vertex() {
-	float t = TIME * 15.0 + INSTANCE_CUSTOM.x;
+	float t = TIME * 15.0 + INSTANCE_CUSTOM.x + COLOR.a * 6.0;
 	VERTEX.y += INSTANCE_CUSTOM.y * 0.03 * abs(sin(t));
 }
 
@@ -156,6 +167,25 @@ void fragment() {
 	float core = smoothstep(0.45, 1.0, shape) * (1.0 - y);
 	vec3 col = mix(vec3(0.95, 0.2, 0.03), vec3(1.0, 0.82, 0.38), core);
 	ALBEDO = col * shape * v_power * 1.6;
+}
+"""
+
+## Тёмная «шерстяная подложка» под крысами: мягкие пятна сливаются в массу,
+## между крысами не просвечивают камни.
+const CARPET_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
+
+float hash(vec2 p) {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+void fragment() {
+	vec2 p = (UV - 0.5) * 2.0;
+	float d = length(p * vec2(1.0, 0.7));
+	float fur = 0.75 + 0.25 * hash(floor(UV * 24.0));
+	ALBEDO = vec3(0.035, 0.03, 0.032) * fur;
+	ALPHA = (1.0 - smoothstep(0.35, 1.0, d)) * 0.8;
 }
 """
 
@@ -224,8 +254,35 @@ static func mesh_with(path: String, code: String) -> Mesh:
 	return mesh
 
 
-## Две светящиеся точки глаз крысы.
-static func rat_eyes_mesh() -> ArrayMesh:
+## Настоящая крыса не рисуется здесь — только две крысы-массовки вокруг неё
+## одной сеткой. Фаза бега каждой — в альфе цвета вершин.
+static func rat_fillers_mesh() -> ArrayMesh:
+	var model := load_model(RAT_SMALL)
+	var src: Mesh = model["mesh"]
+	var arrays := src.surface_get_arrays(0)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array(range(verts.size()))
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var copy := 0
+	for f in FILLERS:
+		var xf := Transform3D(Basis.from_euler(Vector3(0.0, f[1], 0.0)).scaled(Vector3.ONE * f[2]), f[0])
+		var shade: float = f[3]
+		for i in indices:
+			st.set_color(Color(shade, shade, shade, 0.3 + 0.35 * copy))
+			st.set_normal(xf.basis * normals[i])
+			st.set_uv(uvs[i])
+			st.add_vertex(xf * verts[i])
+		copy += 1
+	var mesh := st.commit()
+	mesh.surface_set_material(0, shader_material(RAT_SHADER, model.get("texture")))
+	return mesh
+
+
+## Две светящиеся точки глаз крысы. fillers — глаза крыс-массовки вместо настоящей.
+static func rat_eyes_mesh(fillers := false) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var sphere := SphereMesh.new()
@@ -236,10 +293,20 @@ static func rat_eyes_mesh() -> ArrayMesh:
 	var arrays := sphere.get_mesh_arrays()
 	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
-	st.set_color(Color.WHITE)
-	for eye: Vector3 in RAT_EYES:
-		for i in indices:
-			st.add_vertex(verts[i] + eye)
+	if fillers:
+		var copy := 0
+		for f in FILLERS:
+			var xf := Transform3D(Basis.from_euler(Vector3(0.0, f[1], 0.0)).scaled(Vector3.ONE * f[2]), f[0])
+			st.set_color(Color(1, 1, 1, 0.3 + 0.35 * copy))
+			for eye: Vector3 in RAT_EYES:
+				for i in indices:
+					st.add_vertex(xf * (verts[i] * 0.8 + eye))
+			copy += 1
+	else:
+		st.set_color(Color.WHITE)
+		for eye: Vector3 in RAT_EYES:
+			for i in indices:
+				st.add_vertex(verts[i] + eye)
 	var mesh := st.commit()
 	var mat := ShaderMaterial.new()
 	mat.shader = Shader.new()

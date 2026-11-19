@@ -21,7 +21,7 @@ Two endless modes, a shop between runs, no ads. "Lamplighters" is a working titl
 - **The beam is the weapon.** It lies on the road in front of the crowd: narrow at the cart, opening to its full width further out. Everything inside it burns at the same time. Heat fades towards the far end, like real light.
 - **Rats fear the light:** inside the beam they slow down (chargers don't care, the king barely does).
 - **The crowd powers the lantern.** Heat grows with the square root of the crowd, reach and width grow a little too. Upgrades add **Heat**, **Reach** and **Width**, and you can see them on the road: the beam gets longer, wider and whiter.
-- **Rats come in hordes**, hundreds at a time. Far away in the dark you only see their eyes.
+- **Rats come in hordes**, hundreds at a time, packed so tight they climb over each other into heaps. Far away in the dark you only see a dark mass and its eyes.
 
 ## Modes
 
@@ -75,6 +75,7 @@ The walls are low, so the beam shines over them. Standing at a wall you can burn
 
 - Godot 4.7.2 (standard build), GDScript, **Mobile renderer**, portrait, one finger
 - Crowd: two `MultiMesh`es (townswoman, old man) with a shared shader: texture × per-person tint, walking bob, the haulers lean forward. The CPU only moves points on springs.
+- Rats: heaps come from a coarse grid over the road: each extra rat in a cell climbs one layer higher. Each small rat also drags two light 300-triangle extras (drawn from the same instance, visual only), and a dark fur blob under every rat merges the horde into one mass.
 - Rats: one `MultiMesh` for bodies (up to 900), one for glowing eyes (they ignore fog), one for flames (camera-facing billboards with a procedural fire shader). Kinds differ by size and tint.
 - Beam: gameplay shape and damage in `beam.gd`; the same shape in a GLSL snippet shared by the road, ground and wall shaders via global uniforms (`[shader_globals]` in `project.godot`).
 - Particles (sparks, ash, flares) and scorch marks are scripted and drawn with `MultiMesh`.
@@ -151,7 +152,7 @@ Median life, 6 runs each (19.11.2026):
 | human | plays like smart, with a 0.3 s reaction, a slower finger and aim error | 40 / 379 / 423 s | 286 / 310 / 374 s |
 | smart | burns, grows, powers up, picks the best door; instant reactions | 335 / 423 / 445 s | 226 / 331 / 377 s |
 
-Later on 19.11 hordes became about 2.5 times bigger and each rat weaker. Shop 0, road: idle 44 s, human 275 s, smart 336 s; three lanes: idle 105 s, human 28 s, smart 375 s.
+Later on 19.11 hordes became about 2.5 times bigger, each rat weaker, and packed into heaps. Shop 0, road: idle 36 s, fighter 294 s, human 289 s, smart 284 s; three lanes: idle 105 s, human 27 s, smart 412 s.
 
 Losses now build up over the last two minutes of a run instead of hitting a wall in one wave. Known weak spots: on the road a player who never moves still lives about three minutes (the beam lights the door in front of them), and in three lanes the `human` bot dies early at shop 0 because it chases chapels with a slow reaction (the `smart` bot, doing the same with instant reactions, lives over five minutes).
 

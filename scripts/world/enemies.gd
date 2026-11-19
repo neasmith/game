@@ -56,6 +56,14 @@ const BROOD_INTERVAL := 2.4
 const BROOD_STOP_Z := -12.0
 ## Сколько искр в кадр могут дать горящие крысы.
 const EMBERS_PER_FRAME := 6
+## Кучи: дорога делится на клетки; если в клетке больше одной крысы,
+## следующие забираются наверх, слой за слоем (не выше PILE_LAYERS).
+const PILE_CELL := 0.75
+const PILE_COLS := 11
+const PILE_ROWS := 96
+const PILE_LAYERS := 4
+## Какие виды тащат за собой крыс-массовку (мелкие, стайные).
+const WITH_FILLERS := [true, true, false, false, true, false, false]
 
 var game  # Game
 var balance: Balance
@@ -73,6 +81,8 @@ var burn := PackedFloat32Array()
 var flash := PackedFloat32Array()
 var timer := PackedFloat32Array()
 var dead := PackedByteArray()
+## Высота, на которую крыса забралась на других (плавно догоняет нужную).
+var lift := PackedFloat32Array()
 ## Номер короля в массивах или -1.
 var boss := -1
 ## Сколько жизни крыс появилось с начала забега (для бота и статистики).
@@ -85,6 +95,14 @@ var _body: MultiMesh
 var _eyes: MultiMesh
 ## Языки пламени на горящих крысах.
 var _fire: MultiMesh
+## Массовка, её глаза и тёмная подложка под стаей.
+var _fill: MultiMesh
+var _fill_eyes: MultiMesh
+var _carpet: MultiMesh
+var _fill_buf := PackedFloat32Array()
+var _fill_eye_buf := PackedFloat32Array()
+var _carpet_buf := PackedFloat32Array()
+var _cells := PackedInt32Array()
 var _body_buf := PackedFloat32Array()
 var _eye_buf := PackedFloat32Array()
 var _fire_buf := PackedFloat32Array()
@@ -105,9 +123,29 @@ func setup(game_ref, balance_ref: Balance) -> void:
 	flash.resize(CAPACITY)
 	timer.resize(CAPACITY)
 	dead.resize(CAPACITY)
+	lift.resize(CAPACITY)
+	_cells.resize(PILE_COLS * PILE_ROWS)
+	_fill_buf.resize(CAPACITY * STRIDE)
+	_fill_eye_buf.resize(CAPACITY * STRIDE)
+	_carpet_buf.resize(CAPACITY * 12)
 	_body_buf.resize(CAPACITY * STRIDE)
 	_eye_buf.resize(CAPACITY * STRIDE)
 	_fire_buf.resize(CAPACITY * STRIDE)
+	# Подложка рисуется первой, под крысами.
+	var carpet_mesh := PlaneMesh.new()
+	carpet_mesh.size = Vector2(1.0, 1.0)
+	carpet_mesh.material = Models.shader_material(Models.CARPET_SHADER, null)
+	_carpet = MultiMesh.new()
+	_carpet.transform_format = MultiMesh.TRANSFORM_3D
+	_carpet.mesh = carpet_mesh
+	_carpet.instance_count = CAPACITY
+	_carpet.visible_instance_count = 0
+	var carpet_node := MultiMeshInstance3D.new()
+	carpet_node.multimesh = _carpet
+	carpet_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(carpet_node)
+	_fill = _make_multimesh(Models.rat_fillers_mesh())
+	_fill_eyes = _make_multimesh(Models.rat_eyes_mesh(true))
 	_body = _make_multimesh(Models.mesh_with(Models.RAT, Models.RAT_SHADER))
 	_eyes = _make_multimesh(Models.rat_eyes_mesh())
 	var flame := QuadMesh.new()
@@ -140,6 +178,9 @@ func reset() -> void:
 	_body.visible_instance_count = 0
 	_eyes.visible_instance_count = 0
 	_fire.visible_instance_count = 0
+	_fill.visible_instance_count = 0
+	_fill_eyes.visible_instance_count = 0
+	_carpet.visible_instance_count = 0
 
 
 static func half_length(k: int) -> float:
@@ -172,6 +213,7 @@ func spawn(k: int, x: float, z: float, level: int, hp_scale := 1.0, min_hp := 0.
 	flash[i] = 0.0
 	timer[i] = 1.2
 	dead[i] = 0
+	lift[i] = 0.0
 	if k == Kind.BOSS:
 		boss = i
 	else:
@@ -289,18 +331,31 @@ func _move(from: int, to: int) -> void:
 	flash[to] = flash[from]
 	timer[to] = timer[from]
 	dead[to] = dead[from]
+	lift[to] = lift[from]
 
 
 # ---------- отрисовка ----------
 
-func render() -> void:
+func render(delta := 1.0 / 60.0) -> void:
 	var shown := 0
 	var flames := 0
+	var fills := 0
+	_cells.fill(0)
 	for j in n:
 		if dead[j]:
 			continue
 		var k := kind[j]
 		var size: float = SCALE[k]
+		# Куча: каждая следующая крыса в клетке лезет на предыдущих.
+		var want := 0.0
+		if k != Kind.BOSS:
+			var cx := clampi(int((px[j] + Geo.ROAD_HALF) / PILE_CELL), 0, PILE_COLS - 1)
+			var cz := clampi(int(-pz[j] / PILE_CELL), 0, PILE_ROWS - 1)
+			var c := cz * PILE_COLS + cx
+			var layer := mini(_cells[c], PILE_LAYERS)
+			_cells[c] += 1
+			want = layer * 0.3 * size
+		lift[j] = move_toward(lift[j], want, delta * 2.5)
 		var sx := size
 		var sy := size
 		var sz := size
@@ -343,7 +398,7 @@ func render() -> void:
 		_body_buf[b + 4] = 0.0
 		_body_buf[b + 5] = sy
 		_body_buf[b + 6] = 0.0
-		_body_buf[b + 7] = hop
+		_body_buf[b + 7] = hop + lift[j]
 		_body_buf[b + 8] = -s * sx
 		_body_buf[b + 9] = 0.0
 		_body_buf[b + 10] = c * sz
@@ -369,6 +424,30 @@ func render() -> void:
 		_eye_buf[b + 15] = 1.0
 		_eye_buf[b + 16] = phase[j]
 		_eye_buf[b + 17] = run
+		# Подложка под каждой крысой; массовка — у мелких стайных.
+		var cb := (shown - 1) * 12
+		var cs := size * 1.7
+		_carpet_buf[cb] = cs
+		_carpet_buf[cb + 1] = 0.0
+		_carpet_buf[cb + 2] = 0.0
+		_carpet_buf[cb + 3] = x
+		_carpet_buf[cb + 4] = 0.0
+		_carpet_buf[cb + 5] = 1.0
+		_carpet_buf[cb + 6] = 0.0
+		_carpet_buf[cb + 7] = 0.02
+		_carpet_buf[cb + 8] = 0.0
+		_carpet_buf[cb + 9] = 0.0
+		_carpet_buf[cb + 10] = cs * 1.3
+		_carpet_buf[cb + 11] = z - size * 0.15
+		if WITH_FILLERS[k]:
+			var fb := fills * STRIDE
+			fills += 1
+			for q in 20:
+				_fill_buf[fb + q] = _body_buf[b + q]
+				_fill_eye_buf[fb + q] = _eye_buf[b + q]
+			# Массовка стоит на земле, даже если сама крыса на куче.
+			_fill_buf[fb + 7] = hop
+			_fill_eye_buf[fb + 7] = hop
 		var heat := burn[j]
 		if heat > 0.05:
 			# Пламя растёт, пока крыса горит; стоит на её спине.
@@ -382,7 +461,7 @@ func render() -> void:
 			_fire_buf[f + 4] = 0.0
 			_fire_buf[f + 5] = fs
 			_fire_buf[f + 6] = 0.0
-			_fire_buf[f + 7] = hop + size * 0.12
+			_fire_buf[f + 7] = hop + lift[j] + size * 0.12
 			_fire_buf[f + 8] = 0.0
 			_fire_buf[f + 9] = 0.0
 			_fire_buf[f + 10] = fs
@@ -395,3 +474,9 @@ func render() -> void:
 	_eyes.visible_instance_count = shown
 	_fire.buffer = _fire_buf
 	_fire.visible_instance_count = flames
+	_fill.buffer = _fill_buf
+	_fill.visible_instance_count = fills
+	_fill_eyes.buffer = _fill_eye_buf
+	_fill_eyes.visible_instance_count = fills
+	_carpet.buffer = _carpet_buf
+	_carpet.visible_instance_count = shown

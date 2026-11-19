@@ -370,7 +370,7 @@ func _process(delta: float) -> void:
 			_over_time += dt
 			var slow := balance.world_speed * maxf(0.0, 1.0 - _over_time)
 			scenery.process(dt, slow)
-			enemies.render()
+			enemies.render(dt)
 			squad.animate(dt)
 			beam.render(dt, false)
 			effects.process(dt, slow)
@@ -396,7 +396,7 @@ func _step(dt: float) -> void:
 			doors.apply_beam(beam, dt)
 		doors.process(dt, speed)
 	enemies.compact()
-	enemies.render()
+	enemies.render(dt)
 	beam.render(dt, beam_on)
 	if enemies.burning > 0:
 		sound.play("sizzle", rng.randf_range(0.9, 1.1), minf(0.0, -9.0 + 3.0 * log(float(enemies.burning)) / log(2.0)))
@@ -515,9 +515,9 @@ func _spawn_group() -> void:
 	_group_count += 1
 	var size := balance.group_size_at(level)
 	var half := Geo.field_half - 0.4
-	# В первых волнах стаи идут ближе к середине, пока игрок учится вести луч.
-	if level < 2:
-		half *= 0.55 + 0.25 * level
+	# В первой волне стаи идут ближе к середине, пока игрок учится вести луч.
+	if level == 0:
+		half *= 0.7
 	# На широкой дороге шеренги длиннее.
 	var wide := Geo.field_half / Geo.WALL_X
 	match flavor:
@@ -573,7 +573,8 @@ func _spawn_group() -> void:
 ## Стая: крысы плотной кучей по «спирали подсолнуха» (так они не налезают
 ## друг на друга), часть — быстрые.
 func _blob(center: float, count: int, kind: int, fast_share: float) -> void:
-	var s: float = 0.33 * Enemies.SCALE[kind]
+	# Плотно, с нахлёстом: крысы лезут друг на друга и стая выглядит кучей.
+	var s: float = 0.2 * Enemies.SCALE[kind]
 	var radius := s * sqrt(float(count))
 	for i in count:
 		var k := kind
