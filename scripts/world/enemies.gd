@@ -61,7 +61,7 @@ const BROOD_INTERVAL := 2.4
 const BROOD_STOP_Z := -12.0
 ## Боссы по локациям: размер, окраска, доля жизни.
 const BOSS_SCALE := [4.4, 3.8, 3.6, 3.0]
-const BOSS_TINT := [Color(0.62, 0.55, 0.58), Color(1.15, 1.05, 0.95), Color(0.95, 0.7, 0.48), Color(0.4, 0.3, 0.5)]
+const BOSS_TINT := [Color(1.0, 1.0, 1.0), Color(1.15, 1.05, 0.95), Color(0.95, 0.7, 0.48), Color(0.4, 0.3, 0.5)]
 const BOSS_HP := [1.0, 0.7, 0.9, 1.0]
 ## Матка рожает быстрых раз в столько секунд.
 const MOTHER_INTERVAL := 1.3
@@ -126,8 +126,12 @@ var _cells := PackedInt32Array()
 var _body_buf := PackedFloat32Array()
 var _eye_buf := PackedFloat32Array()
 var _fire_buf := PackedFloat32Array()
-## Культист рисуется отдельно (человек, а не крыса), под ним — круг ауры.
-var _cultist: MeshInstance3D
+## Король — своя модель (MultiMesh на одну крысу, тот же шейдер крыс).
+var _king: MultiMesh
+var _king_buf := PackedFloat32Array()
+## Культист — модель со скелетом и ходьбой, под ним — круг ауры.
+var _cultist: Node3D
+var _cultist_burn: StandardMaterial3D
 var _aura: MeshInstance3D
 
 
@@ -179,21 +183,40 @@ func setup(game_ref, balance_ref: Balance) -> void:
 	_build_cultist()
 
 
-## Культист — пока модель старика в тёмном (своя модель — потом).
+## Король и культист.
 func _build_cultist() -> void:
-	var model := Models.load_model(Models.CROWD[1])
-	var mat := StandardMaterial3D.new()
-	mat.albedo_texture = model.get("texture")
-	mat.albedo_color = Color(0.32, 0.24, 0.42)
-	mat.emission_enabled = true
-	mat.emission = Color(0.25, 0.08, 0.35)
-	mat.roughness = 0.9
-	_cultist = MeshInstance3D.new()
-	_cultist.mesh = model["mesh"]
-	_cultist.material_override = mat
-	_cultist.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_king = MultiMesh.new()
+	_king.transform_format = MultiMesh.TRANSFORM_3D
+	_king.use_colors = true
+	_king.use_custom_data = true
+	_king.mesh = Models.mesh_with(Models.BOSS_KING, Models.RAT_SHADER)
+	_king.instance_count = 1
+	_king.visible_instance_count = 0
+	_king_buf.resize(STRIDE)
+	var king_node := MultiMeshInstance3D.new()
+	king_node.multimesh = _king
+	king_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(king_node)
+
+	_cultist = (load(Models.BOSS_CULTIST) as PackedScene).instantiate()
 	_cultist.visible = false
 	add_child(_cultist)
+	# Горит — поверх модели оранжевое свечение.
+	_cultist_burn = StandardMaterial3D.new()
+	_cultist_burn.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_cultist_burn.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_cultist_burn.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_cultist_burn.albedo_color = Color(1.0, 0.4, 0.1, 0.0)
+	for node in _cultist.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		mi.material_overlay = _cultist_burn
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for node in _cultist.find_children("*", "AnimationPlayer", true, false):
+		var player := node as AnimationPlayer
+		if player.has_animation("Walking"):
+			player.get_animation("Walking").loop_mode = Animation.LOOP_LINEAR
+			player.speed_scale = 0.7
+			player.play("Walking")
 	var ring := PlaneMesh.new()
 	ring.size = Vector2(AURA_R * 2.0, AURA_R * 2.0)
 	ring.material = Models.shader_material(Models.AURA_SHADER, null)
@@ -225,6 +248,7 @@ func reset() -> void:
 	boss_under = false
 	_cultist.visible = false
 	_aura.visible = false
+	_king.visible_instance_count = 0
 	spawned_hp = 0.0
 	burning = 0
 	_body.visible_instance_count = 0
@@ -424,6 +448,7 @@ func render(delta := 1.0 / 60.0) -> void:
 	var shown := 0
 	var flames := 0
 	var fills := 0
+	var king_shown := false
 	_cells.fill(0)
 	for j in n:
 		if dead[j]:
@@ -505,6 +530,15 @@ func render(delta := 1.0 / 60.0) -> void:
 		_body_buf[b + 19] = glow
 		for q in 12:
 			_eye_buf[b + q] = _body_buf[b + q]
+		if k == Kind.BOSS and boss_type == 0:
+			# Король рисуется своей моделью: копируем его запись, а в общей
+			# сетке крыс и глаз его прячем (нулевой размер).
+			for q in STRIDE:
+				_king_buf[q] = _body_buf[b + q]
+			king_shown = true
+			for q in [0, 1, 2, 4, 5, 6, 8, 9, 10]:
+				_body_buf[b + q] = 0.0
+				_eye_buf[b + q] = 0.0
 		var eye: Color = EYE_COLORS[k]
 		_eye_buf[b + 12] = eye.r
 		_eye_buf[b + 13] = eye.g
@@ -541,7 +575,8 @@ func render(delta := 1.0 / 60.0) -> void:
 			# Пламя растёт, пока крыса горит; стоит на её спине.
 			var f := flames * STRIDE
 			flames += 1
-			var fs := size * (0.7 + 0.6 * heat)
+			# У боссов пламя меньше их самих, чтобы модель было видно.
+			var fs := minf(size, 1.4) * (0.7 + 0.6 * heat)
 			_fire_buf[f] = fs
 			_fire_buf[f + 1] = 0.0
 			_fire_buf[f + 2] = 0.0
@@ -568,6 +603,9 @@ func render(delta := 1.0 / 60.0) -> void:
 	_fill_eyes.visible_instance_count = fills
 	_carpet.buffer = _carpet_buf
 	_carpet.visible_instance_count = shown
+	_king.visible_instance_count = 1 if king_shown else 0
+	if king_shown:
+		_king.buffer = _king_buf
 	_render_cultist()
 
 
@@ -577,10 +615,8 @@ func _render_cultist() -> void:
 	_aura.visible = on
 	if not on:
 		return
-	var sway := 0.04 * sin(_time * 5.0)
-	var sc: float = BOSS_SCALE[3]
-	# Модель смотрит на +z — к толпе.
-	_cultist.transform = Transform3D(Basis.from_euler(Vector3(0.0, sway, sway * 0.5)).scaled(Vector3.ONE * sc), Vector3(px[boss], 0.0, pz[boss]))
-	var mat := _cultist.material_override as StandardMaterial3D
-	mat.emission_energy_multiplier = 1.0 + 3.0 * burn[boss]
+	# Модель ростом 1,7 смотрит на +z — к толпе.
+	var sc: float = BOSS_SCALE[3] / 1.7
+	_cultist.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * sc), Vector3(px[boss], 0.0, pz[boss]))
+	_cultist_burn.albedo_color.a = 0.15 * burn[boss] + 0.5 * flash[boss]
 	_aura.position = Vector3(px[boss], 0.03, pz[boss])

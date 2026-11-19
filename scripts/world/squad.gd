@@ -27,10 +27,8 @@ const FRONT_Z := -0.45
 const BREACH_Z := -0.25
 ## 12 чисел положения, 4 — цвет, 4 — свои данные (фаза, наклон).
 const STRIDE := 20
-## Доли стариков и горожан с анимацией в толпе; остальные — горожанки.
-const OLD_SHARE := 0.28
-const MAN_SHARE := 0.36
-const MODELS := 3
+## Четыре горожанина (Models.CROWD) в толпе поровну.
+const MODELS := 4
 ## Насколько толпа шире, чем глубже (не больше), и отступ людей от края дороги.
 const CROWD_SPREAD := 2.2
 const EDGE_MARGIN := 0.18
@@ -52,8 +50,6 @@ const PUSHERS := [
 ]
 ## Сколько места оставить за повозкой под толкающих.
 const PUSH_ROOM := 0.55
-## Факел в правой руке, в координатах модели (модель смотрит на +z).
-const TORCH := Vector3(-0.15, 0.92, 0.05)
 ## Походка: шагов в секунду (у каждого чуть своя) и размахи.
 const GAIT_RATE := 5.2
 const GAIT_BOB := 0.025
@@ -151,19 +147,17 @@ func setup(game_ref, balance_ref: Balance) -> void:
 		_ph[i] = _rng.randf() * TAU
 		_scale[i] = 1.0
 		_yaw[i] = _rng.randf_range(-0.28, 0.28)
-		var r := _rng.randf()
-		_model[i] = 1 if r < OLD_SHARE else (2 if r < OLD_SHARE + MAN_SHARE else 0)
+		_model[i] = _rng.randi_range(0, MODELS - 1)
 		# Одежда чуть разная: светлее, темнее, теплее, холоднее, серее.
-		var v := _rng.randf_range(0.78, 1.05)
+		# Толпа — спокойный фон: чуть темнее, чтобы повозка и герой выделялись.
+		var v := _rng.randf_range(0.62, 0.86)
 		var warm := _rng.randf_range(-0.12, 0.08)
 		var grey := _rng.randf_range(0.0, 0.35)
 		var c := Color(v * (1.0 + warm), v, v * (1.0 - warm))
 		_tint[i] = c.lerp(Color(v, v, v), grey).lerp(Color(v * 0.9, v * 0.95, v * 1.05), _rng.randf_range(0.0, 0.3))
-	# Те, кто тянет повозку: старик и горожанин.
-	_model[0] = 1
-	_model[1] = 2
-	_yaw[0] = 0.0
-	_yaw[1] = 0.0
+	# Толкающие смотрят прямо на повозку.
+	for i in PUSHERS.size():
+		_yaw[i] = 0.0
 
 	for m in MODELS:
 		var mesh := Models.mesh_with(Models.CROWD[m], Models.PEOPLE_SHADER)
@@ -505,7 +499,7 @@ func _torch_local(i: int) -> Vector3:
 	var speed := 1.0 + 0.15 * fposmod(_ph[i] * 0.37, 1.0)
 	var t := _time * GAIT_RATE * speed + _ph[i]
 	var step := sin(t)
-	var p := TORCH
+	var p: Vector3 = Models.CROWD_TORCH[_model[i]]
 	var tw := run * GAIT_TWIST * step * p.y
 	p = Vector3(p.x * cos(tw) - p.z * sin(tw), p.y, p.x * sin(tw) + p.z * cos(tw))
 	p.x += run * GAIT_SWAY * step * p.y
@@ -517,7 +511,7 @@ func _torch_local(i: int) -> Vector3:
 ## Переносит положения в буферы двух MultiMesh. Человек смотрит вперёд
 ## (модель повёрнута на 180°) и слегка поворачивается туда, куда его тянет.
 func _write_buffers() -> void:
-	var counts := [0, 0, 0]
+	var counts := [0, 0, 0, 0]
 	for i in _n:
 		var m := _model[i]
 		var slot: int = counts[m]

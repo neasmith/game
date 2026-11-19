@@ -58,8 +58,10 @@ The walls are low, so the beam shines over them. Standing at a wall you can burn
 
 ## The look
 
-- **Models made with [Tripo](https://www.tripo3d.ai) and [Meshy](https://www.meshy.ai)** from our concept art, in one painted, inked, dark gothic style: the lantern cart, three townsfolk and a rat. Seen from above the crowd is a mass of people, so every townsperson is only ~400 triangles with no skeleton; the triangles go to the rats instead (up to 1400 on screen). Tools in `tools/models/`.
-- **Placeholders until the real models arrive:** the lamplighter is a townsman model, the bosses are tinted, resized rats, the cultist is the old man in purple.
+- **Models made with [Tripo](https://www.tripo3d.ai) and [Meshy](https://www.meshy.ai)** from our concept art, in one painted, inked, dark gothic style: the lantern cart, four townsfolk (a young woman, an old man, a young man and an old woman, each with a torch), the rat, the Rat King, the Plague Cultist and two gates. Seen from above the crowd is a mass of people, so every townsperson is only ~1000 triangles with a 256 px texture and no skeleton; the triangles go to the rats instead (up to 1400 on screen). Tools in `tools/models/`.
+- **Bosses:** the Rat King has his own model (crowned, 4k triangles); the Plague Cultist is a rigged model that really walks (skeletal animation; only one on screen). The Brood Mother and the Burrower are still tinted, resized rats.
+- **Doors are stone gates:** good doors have wooden leaves, bad ones a portcullis. The opening glows in the door's colour and stays see-through, so rats behind a gate stay visible.
+- **Still placeholders:** the lamplighter (a townsman model until his seated pose arrives) and the old cart (dark lens, shafts in front).
 - **Night:** a dark moonlit town, fog, houses with lit windows, dead trees, graveyards. Most of the light comes from the lantern.
 - **The beam lights the stones themselves:** the road, ground and wall shaders read the beam's shape from global shader parameters, so lit cobblestones look lit, not painted over. A spotlight lights the rats, doors and people in the beam.
 - **Lamps along the road are lit up to your record.** Past it they are dark, and your crowd lights each one as it walks by. Braziers and a fallen lantern mark where your best run ended.
@@ -142,6 +144,8 @@ For a rigged character with clips (e.g. from Meshy), `vat.py` simplifies it and 
 python3 tools/models/vat.py townsman_meshy.glb out townsman Walking,Running 1200 512 24 1.0
 godot --headless --path . -s tools/models/vat_res.gd -- out/townsman_vat.bin res://assets/models/townsman_vat.res
 ```
+
+For Meshy models that are already light, `slim.py in.glb out.glb 256 --height 1.0` keeps the geometry (and the skeleton, without `--height`), drops normal and roughness maps, shrinks the colour texture and puts the model on the ground.
 
 For models that are already light, `reduce.py in.glb out.glb 1600` simplifies and keeps the original UVs. Needs `trimesh`, `meshoptimizer`, `xatlas`, `scipy`, `Pillow`.
 

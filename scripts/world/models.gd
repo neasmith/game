@@ -8,13 +8,28 @@ extends RefCounted
 ## MultiMesh со своими шейдерами (движение и свечение считает видеокарта).
 
 const CART := "res://assets/models/cart.glb"
-## Горожане толпы: лёгкие копии (~400 треугольников, текстура 256), без
-## скелета. Сверху толпа — это масса людей, а полигоны нужны крысам.
+## Горожане толпы (Meshy, ~1000 треугольников, текстура 256, без скелета):
+## молодая женщина, старик, молодой мужчина, старуха. Сверху толпа — масса
+## людей, а полигоны нужны крысам. Рост 1, смотрят на +z.
 const CROWD := [
 	"res://assets/models/crowd_woman.glb",
 	"res://assets/models/crowd_oldman.glb",
 	"res://assets/models/crowd_man.glb",
+	"res://assets/models/crowd_oldwoman.glb",
 ]
+## Конец факела у каждого (в координатах модели) — там горит огонь.
+const CROWD_TORCH := [
+	Vector3(-0.158, 0.91, 0.077), Vector3(-0.151, 0.91, 0.05),
+	Vector3(-0.145, 0.905, 0.1), Vector3(-0.139, 0.925, 0.061),
+]
+## Боссы: Крысиный король (без скелета, длина 1) и культист-шаман (скелет,
+## клипы Walking и Running, рост 1,7).
+const BOSS_KING := "res://assets/models/boss_king.glb"
+const BOSS_CULTIST := "res://assets/models/boss_cultist.glb"
+## Ворота дверей: деревянные створки (хорошие двери) и решётка (плохие).
+## Ширина 1, стоят на земле. opening — проём (полуширина, высота).
+const GATES := ["res://assets/models/gate_door.glb", "res://assets/models/gate_bars.glb"]
+const GATE_OPENING := [Vector2(0.25, 0.76), Vector2(0.27, 0.68)]
 const RAT := "res://assets/models/rat.glb"
 ## Лёгкая крыса (300 треугольников) для массовки в стаях.
 const RAT_SMALL := "res://assets/models/rat_small.glb"
@@ -43,7 +58,7 @@ uniform sampler2D albedo_tex : source_color, filter_linear_mipmap;
 uniform float run_amount = 1.0;
 uniform float gait_time = 0.0;
 // Немного собственного света, чтобы рисованные текстуры читались в темноте.
-uniform float self_light = 0.2;
+uniform float self_light = 0.1;
 
 varying vec3 v_tint;
 
@@ -70,6 +85,37 @@ void fragment() {
 	RIM = 0.55;
 	RIM_TINT = 0.75;
 	EMISSION = tex * v_tint * self_light;
+}
+"""
+
+## Ворота двери: камень по текстуре, а проём (створки или решётка) светится
+## цветом двери и просвечивает — крыс за воротами видно. tint.a — прозрачность
+## проёма, fade — исчезание всего ряда после прохода.
+const GATE_SHADER := """
+shader_type spatial;
+render_mode depth_prepass_alpha, cull_disabled;
+
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap;
+uniform vec4 tint : source_color = vec4(1.0, 0.75, 0.3, 0.5);
+uniform float bright = 1.0;
+uniform float fade = 1.0;
+uniform vec2 opening = vec2(0.25, 0.76);
+
+varying vec3 v_local;
+
+void vertex() {
+	v_local = VERTEX;
+}
+
+void fragment() {
+	vec3 tex = texture(albedo_tex, UV).rgb;
+	float inside = step(abs(v_local.x), opening.x) * step(v_local.y, opening.y);
+	vec3 glow = tint.rgb * bright;
+	ALBEDO = mix(tex, tex * 0.6 + glow * 0.4, inside);
+	EMISSION = glow * inside * (0.15 + 0.35 * tex.r) * bright + tex * 0.12;
+	ALPHA = mix(1.0, tint.a * 0.9, inside) * fade;
+	ROUGHNESS = 0.9;
+	SPECULAR = 0.2;
 }
 """
 

@@ -17,7 +17,8 @@ extends Node3D
 ## (до door_grow), освещённая плохая сужается и слабеет (до door_weaken).
 ## Цена освещения — время луча, который в это время не жжёт крыс.
 ##
-## Выглядят как витражи между каменными столбами со свечами под деревянной балкой.
+## Выглядят как каменные ворота (модели Матвея): хорошие — с деревянными
+## створками, плохие — с решёткой. Проём светится цветом двери и просвечивает.
 
 enum Kind { ADD, MUL, SUB, DIV, HEAT, WIDTH, REACH }
 
@@ -44,6 +45,7 @@ class Door:
 	## Доля ширины дороги: настоящая (для игры) и показанная (догоняет плавно).
 	var share := 0.5
 	var shown_share := 0.5
+	## Ворота двери (имя осталось от витража).
 	var panel: MeshInstance3D
 	var material: ShaderMaterial
 	var base_color := Color.WHITE
@@ -73,9 +75,9 @@ var rows: Array = []
 ## Следующий ряд — награда за короля: умножение и прибавка, без плохих дверей.
 var reward_next := false
 
-var _panel_mesh: BoxMesh
-var _post_mesh: ArrayMesh
-var _bar_mesh: ArrayMesh
+var _gate_meshes: Array[Mesh] = []
+var _gate_textures: Array[Texture2D] = []
+var _gate_shader: Shader
 var _icons: Array[Texture2D] = []
 
 
@@ -84,24 +86,12 @@ func setup(game_ref, balance_ref: Balance) -> void:
 	balance = balance_ref
 	for path in Lanes.REWARD_ICONS:
 		_icons.append(load(path))
-	_panel_mesh = BoxMesh.new()
-	_panel_mesh.size = Vector3(1.0, HEIGHT, 0.08)
-	# Столб: камень, шапка и свеча наверху.
-	var post := MeshKit.new()
-	var h := HEIGHT + 0.25
-	post.add(MeshKit.box(Vector3(0.2, h, 0.26)), MeshKit.at(Vector3(0, h * 0.5, 0)), Style.STONE)
-	post.add(MeshKit.box(Vector3(0.28, 0.1, 0.32)), MeshKit.at(Vector3(0, 0.05, 0)), Style.STONE_DARK)
-	post.add(MeshKit.box(Vector3(0.28, 0.08, 0.32)), MeshKit.at(Vector3(0, h + 0.04, 0)), Style.STONE_DARK)
-	post.add(MeshKit.cyl(0.04, 0.045, 0.16, 6), MeshKit.at(Vector3(0, h + 0.16, 0)), Color(0.92, 0.86, 0.7))
-	post.add(MeshKit.cyl(0.0, 0.045, 0.13, 6), MeshKit.at(Vector3(0, h + 0.31, 0)), Style.FLAME, 0, MeshKit.FLAME)
-	_post_mesh = post.build()
-	# Балка над рядом: тёмное дерево с железными скобами.
-	var bar := MeshKit.new()
-	var w := Geo.ROAD_HALF * 2.0 + 0.5
-	bar.add(MeshKit.box(Vector3(w, 0.16, 0.2)), MeshKit.at(Vector3(0, 0, 0)), Style.WOOD_DARK)
-	for x: float in [-3.0, -1.5, 0.0, 1.5, 3.0]:
-		bar.add(MeshKit.box(Vector3(0.06, 0.2, 0.24)), MeshKit.at(Vector3(x, 0, 0)), Style.IRON)
-	_bar_mesh = bar.build()
+	for path in Models.GATES:
+		var model := Models.load_model(path)
+		_gate_meshes.append(model["mesh"])
+		_gate_textures.append(model.get("texture"))
+	_gate_shader = Shader.new()
+	_gate_shader.code = Models.GATE_SHADER
 
 
 func reset() -> void:
@@ -169,16 +159,6 @@ func spawn_row(level: int, z := Geo.SPAWN_Z) -> void:
 			row.node.add_child(d.note)
 			_update_text(d)
 		row.doors.append(d)
-	for i in specs.size() + 1:
-		var post := MeshInstance3D.new()
-		post.mesh = _post_mesh
-		post.position.y = (HEIGHT + 0.25) * 0.5
-		row.node.add_child(post)
-		row.posts.append(post)
-	row.bar = MeshInstance3D.new()
-	row.bar.mesh = _bar_mesh
-	row.bar.position.y = HEIGHT + 0.12
-	row.node.add_child(row.bar)
 	rows.append(row)
 	_layout(row)
 
@@ -194,11 +174,15 @@ func _make_door(row: Row, kind: int, value: int, share: float) -> Door:
 		d.base_color = Lanes.REWARD_COLORS[reward_of(kind)]
 	else:
 		d.base_color = GOOD_COLOR if is_good(kind) else BAD_COLOR
-	d.material = Style.glass_material(Color(d.base_color, 0.5))
+	var gate := 0 if is_good(kind) else 1
+	d.material = ShaderMaterial.new()
+	d.material.shader = _gate_shader
+	d.material.set_shader_parameter("albedo_tex", _gate_textures[gate])
+	d.material.set_shader_parameter("opening", Models.GATE_OPENING[gate])
+	d.material.set_shader_parameter("tint", Color(d.base_color, 0.5))
 	d.panel = MeshInstance3D.new()
-	d.panel.mesh = _panel_mesh
+	d.panel.mesh = _gate_meshes[gate]
 	d.panel.material_override = d.material
-	d.panel.position.y = HEIGHT * 0.5
 	d.panel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	row.node.add_child(d.panel)
 	if is_upgrade(kind):
@@ -317,7 +301,8 @@ func _layout(row: Row) -> void:
 		var center := x + w * 0.5
 		var pulse := 1.0 + 0.06 * d.pulse
 		d.panel.position.x = center
-		d.panel.scale = Vector3(maxf(w - 0.1, 0.05), pulse, 1.0)
+		# Ворота шириной 1 растягиваются на ширину двери, высота — HEIGHT.
+		d.panel.scale = Vector3(maxf(w - 0.05, 0.05), HEIGHT / 1.08 * pulse, 1.6)
 		d.label.position.x = center
 		var fit := clampf(w / 1.7, 0.45, 1.0)
 		d.label.scale = Vector3.ONE * fit * pulse
@@ -327,9 +312,7 @@ func _layout(row: Row) -> void:
 		if d.note:
 			d.note.position.x = center
 			d.note.scale = Vector3.ONE * fit
-		row.posts[i].position.x = x
 		x += w
-	row.posts[row.doors.size()].position.x = x
 
 
 # ---------- свет луча ----------
@@ -454,7 +437,7 @@ func process(delta: float, speed: float) -> void:
 		if row.crossed:
 			row.fade = maxf(0.0, row.fade - delta * 2.2)
 			for d in row.doors:
-				d.material.set_shader_parameter("tint", Color(d.base_color, d.alpha * row.fade))
+				d.material.set_shader_parameter("fade", row.fade)
 				d.label.modulate.a = row.fade
 				d.label.outline_modulate.a = row.fade
 				if d.icon:
