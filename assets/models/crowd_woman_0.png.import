@@ -2,19 +2,19 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dd27wh1kwyftf"
-path="res://.godot/imported/oldman_0.jpg-c1b46ee596de21b7963d3bffd171417c.ctex"
+uid="uid://bnu1gxp01g1ft"
+path="res://.godot/imported/crowd_woman_0.png-f9ad8a51b096485ea419ce27c4fb7426.ctex"
 metadata={
 "vram_texture": false
 }
 generator_parameters={
-"md5": "9b1dd4ff9279d6b5ee36a162f810898c"
+"md5": "c15975876a632ab289f2f4be83490019"
 }
 
 [deps]
 
-source_file="res://assets/models/oldman_0.jpg"
-dest_files=["res://.godot/imported/oldman_0.jpg-c1b46ee596de21b7963d3bffd171417c.ctex"]
+source_file="res://assets/models/crowd_woman_0.png"
+dest_files=["res://.godot/imported/crowd_woman_0.png-f9ad8a51b096485ea419ce27c4fb7426.ctex"]
 
 [params]
 

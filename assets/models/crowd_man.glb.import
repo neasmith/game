@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://cbeao6yk6fv84"
-path="res://.godot/imported/townsman.glb-a23c355c441548b553358970a8b06608.scn"
+uid="uid://cqw23ntacqxrp"
+path="res://.godot/imported/crowd_man.glb-1a1fd44e5af72a72e104d14978dc0740.scn"
 
 [deps]
 
-source_file="res://assets/models/townsman.glb"
-dest_files=["res://.godot/imported/townsman.glb-a23c355c441548b553358970a8b06608.scn"]
+source_file="res://assets/models/crowd_man.glb"
+dest_files=["res://.godot/imported/crowd_man.glb-1a1fd44e5af72a72e104d14978dc0740.scn"]
 
 [params]
 

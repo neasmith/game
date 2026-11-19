@@ -59,7 +59,7 @@ extends Resource
 @export var boss_every := 3
 
 @export_group("Крысы")
-@export var enemy_hp := 0.9
+@export var enemy_hp := 0.65
 ## Во сколько раз за волну растёт жизнь крыс.
 @export var enemy_hp_growth := 1.37
 @export var enemy_speed := 6.0
@@ -71,9 +71,9 @@ extends Resource
 @export var group_interval_min := 0.9
 @export var group_interval_step := 0.05
 ## Крыс в стае в первой волне, прибавка за волну и предел.
-@export var group_size := 8.0
-@export var group_size_growth := 2.6
-@export var group_size_max := 60
+@export var group_size := 11.0
+@export var group_size_growth := 3.6
+@export var group_size_max := 84
 ## Во сколько раз больше крыс в стае (на широкой дороге их нужно больше).
 @export var group_scale := 1.0
 ## Жизнь короля в жизнях обычной крысы той же волны (минимум).

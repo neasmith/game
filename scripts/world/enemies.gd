@@ -13,14 +13,19 @@ extends Node3D
 ##
 ## Виды:
 ##   обычная; быстрая (мелкая, виляет); толстая (лопается на трёх обычных);
-##   король (огромная крыса в конце каждой третьей волны; сгорев, ничего не оставляет);
+##   босс в конце каждой локации — четыре разных (boss_type):
+##     король — огромный и живучий, пока его жгут, стаи обходят с боков;
+##     матка — медленная, рожает быстрых, пока жива: её надо сжечь поскорее;
+##     землекоп — уходит под мостовую и выныривает в другом месте, ближе;
+##     культист — рядом с ним (AURA_R) луч жжёт слабее и крысы не боятся света;
 ##   прыгун — крадётся и вдруг прыгает вперёд;
 ##   таран — идёт медленно, а вблизи разгоняется и не боится света;
 ##   матка — большая, по дороге выпускает быстрых.
 
 enum Kind { NORMAL, FAST, TANK, BOSS, JUMPER, CHARGER, SPAWNER }
 
-const CAPACITY := 900
+## Крыс на экране до стольки (толпа облегчена ради них).
+const CAPACITY := 1400
 const STRIDE := 20
 
 ## Свойства по видам — в порядке Kind.
@@ -54,6 +59,19 @@ const JUMP_TIME := 0.5
 ## Матка выпускает быстрых раз в столько секунд, пока она дальше BROOD_STOP_Z.
 const BROOD_INTERVAL := 2.4
 const BROOD_STOP_Z := -12.0
+## Боссы по локациям: размер, окраска, доля жизни.
+const BOSS_SCALE := [4.4, 3.8, 3.6, 3.0]
+const BOSS_TINT := [Color(0.62, 0.55, 0.58), Color(1.15, 1.05, 0.95), Color(0.95, 0.7, 0.48), Color(0.4, 0.3, 0.5)]
+const BOSS_HP := [1.0, 0.7, 0.9, 1.0]
+## Матка рожает быстрых раз в столько секунд.
+const MOTHER_INTERVAL := 1.3
+## Землекоп: столько идёт по земле, столько под землёй (и там бежит быстрее).
+const DIG_WALK := 2.6
+const DIG_UNDER := 1.5
+const DIG_BOOST := 2.6
+## Аура культиста: радиус, во сколько раз слабее луч внутри.
+const AURA_R := 4.0
+const AURA_HEAT := 0.4
 ## Сколько искр в кадр могут дать горящие крысы.
 const EMBERS_PER_FRAME := 6
 ## Кучи: дорога делится на клетки; если в клетке больше одной крысы,
@@ -83,8 +101,10 @@ var timer := PackedFloat32Array()
 var dead := PackedByteArray()
 ## Высота, на которую крыса забралась на других (плавно догоняет нужную).
 var lift := PackedFloat32Array()
-## Номер короля в массивах или -1.
+## Номер босса в массивах или -1, какой он (см. BOSS_SCALE) и под землёй ли.
 var boss := -1
+var boss_type := 0
+var boss_under := false
 ## Сколько жизни крыс появилось с начала забега (для бота и статистики).
 var spawned_hp := 0.0
 ## Сколько крыс сейчас горит в луче.
@@ -106,6 +126,9 @@ var _cells := PackedInt32Array()
 var _body_buf := PackedFloat32Array()
 var _eye_buf := PackedFloat32Array()
 var _fire_buf := PackedFloat32Array()
+## Культист рисуется отдельно (человек, а не крыса), под ним — круг ауры.
+var _cultist: MeshInstance3D
+var _aura: MeshInstance3D
 
 
 func setup(game_ref, balance_ref: Balance) -> void:
@@ -153,6 +176,32 @@ func setup(game_ref, balance_ref: Balance) -> void:
 	flame.center_offset = Vector3(0.0, 0.5, 0.0)
 	flame.material = Models.shader_material(Models.FLAME_SHADER, null)
 	_fire = _make_multimesh(flame)
+	_build_cultist()
+
+
+## Культист — пока модель старика в тёмном (своя модель — потом).
+func _build_cultist() -> void:
+	var model := Models.load_model(Models.CROWD[1])
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = model.get("texture")
+	mat.albedo_color = Color(0.32, 0.24, 0.42)
+	mat.emission_enabled = true
+	mat.emission = Color(0.25, 0.08, 0.35)
+	mat.roughness = 0.9
+	_cultist = MeshInstance3D.new()
+	_cultist.mesh = model["mesh"]
+	_cultist.material_override = mat
+	_cultist.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_cultist.visible = false
+	add_child(_cultist)
+	var ring := PlaneMesh.new()
+	ring.size = Vector2(AURA_R * 2.0, AURA_R * 2.0)
+	ring.material = Models.shader_material(Models.AURA_SHADER, null)
+	_aura = MeshInstance3D.new()
+	_aura.mesh = ring
+	_aura.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_aura.visible = false
+	add_child(_aura)
 
 
 func _make_multimesh(mesh: Mesh) -> MultiMesh:
@@ -173,6 +222,9 @@ func _make_multimesh(mesh: Mesh) -> MultiMesh:
 func reset() -> void:
 	n = 0
 	boss = -1
+	boss_under = false
+	_cultist.visible = false
+	_aura.visible = false
 	spawned_hp = 0.0
 	burning = 0
 	_body.visible_instance_count = 0
@@ -203,7 +255,7 @@ func spawn(k: int, x: float, z: float, level: int, hp_scale := 1.0, min_hp := 0.
 	base_x[i] = x
 	pz[i] = z
 	var life := balance.enemy_hp_at(level) * hp_scale
-	life *= balance.boss_hp if k == Kind.BOSS else HP_MULT[k]
+	life *= balance.boss_hp * BOSS_HP[boss_type] if k == Kind.BOSS else HP_MULT[k]
 	life = maxf(life, min_hp)
 	hp[i] = life
 	max_hp[i] = life
@@ -216,6 +268,8 @@ func spawn(k: int, x: float, z: float, level: int, hp_scale := 1.0, min_hp := 0.
 	lift[i] = 0.0
 	if k == Kind.BOSS:
 		boss = i
+		boss_under = false
+		timer[i] = MOTHER_INTERVAL if boss_type == 1 else DIG_WALK
 	else:
 		spawned_hp += life
 	return i
@@ -253,15 +307,20 @@ func process(delta: float, beam: Beam, beam_on: bool) -> void:
 	var embers := EMBERS_PER_FRAME
 	burning = 0
 	var total := n
+	# Аура культиста: где он сейчас.
+	var aura := boss >= 0 and boss_type == 3
+	var ax := px[boss] if aura else 0.0
+	var az := pz[boss] if aura else 0.0
 	for j in total:
 		if dead[j]:
 			continue
 		var k := kind[j]
 		var r: float = SCALE[k] * 0.5
-		var lit := beam_on and beam.covers(px[j], pz[j], r)
+		var lit := beam_on and beam.covers(px[j], pz[j], r) and not (j == boss and boss_under)
+		var shielded := aura and j != boss and (px[j] - ax) * (px[j] - ax) + (pz[j] - az) * (pz[j] - az) < AURA_R * AURA_R
 		if lit:
 			burning += 1
-			hp[j] -= beam.heat_at(pz[j]) * delta
+			hp[j] -= beam.heat_at(pz[j]) * delta * (AURA_HEAT if shielded else 1.0) * game.flash_heat()
 			burn[j] = minf(1.0, burn[j] + delta * 4.0)
 			if hp[j] <= 0.0:
 				_kill(j, true)
@@ -272,7 +331,7 @@ func process(delta: float, beam: Beam, beam_on: bool) -> void:
 		else:
 			burn[j] = maxf(0.0, burn[j] - delta * 1.2)
 		var step := speed[j]
-		if lit:
+		if lit and not shielded:
 			step *= FEAR[k] * (game.fear_bonus if k != Kind.CHARGER else 1.0)
 		var wiggle := 0.07
 		match k:
@@ -291,6 +350,7 @@ func process(delta: float, beam: Beam, beam_on: bool) -> void:
 						spawn(Kind.FAST, px[j] + side * 0.7, pz[j] - 0.4, game.level, 0.5)
 			Kind.BOSS:
 				wiggle = 0.0
+				step *= _boss_step(j, delta, field)
 		var half_w: float = SCALE[k] * 0.25
 		px[j] = clampf(base_x[j] + wiggle * sin(phase[j] + _time * (3.4 if k == Kind.FAST else 5.0)), -field + half_w, field - half_w)
 		pz[j] += step * delta
@@ -302,6 +362,30 @@ func process(delta: float, beam: Beam, beam_on: bool) -> void:
 			if j == boss:
 				boss = -1
 			game.on_breach(k, hp[j], Vector3(px[j], 0.0, pz[j]), SCALE[k], ASH_COLORS[k])
+
+
+## Поведение босса своего вида; возвращает множитель скорости.
+func _boss_step(j: int, delta: float, field: float) -> float:
+	match boss_type:
+		1:
+			timer[j] -= delta
+			if timer[j] <= 0.0:
+				timer[j] = MOTHER_INTERVAL
+				for side: float in [-1.0, 0.0, 1.0]:
+					spawn(Kind.FAST, px[j] + side * 1.1, pz[j] + 1.2, game.level, 0.5)
+			return 0.75
+		2:
+			timer[j] -= delta
+			if timer[j] <= 0.0:
+				boss_under = not boss_under
+				timer[j] = DIG_UNDER if boss_under else DIG_WALK
+				if boss_under:
+					# Выныривает сбоку дороги, ближе к толпе.
+					var side := -1.0 if game.rng.randf() < 0.5 else 1.0
+					base_x[j] = side * game.rng.randf_range(0.4, 1.0) * (field - 1.0)
+				game.on_boss_dig(Vector3(px[j], 0.0, pz[j]), boss_under)
+			return DIG_BOOST if boss_under else 1.0
+	return 1.0
 
 
 ## Убирает погибших из массивов. Вызывается после движения.
@@ -346,6 +430,10 @@ func render(delta := 1.0 / 60.0) -> void:
 			continue
 		var k := kind[j]
 		var size: float = SCALE[k]
+		if k == Kind.BOSS:
+			if boss_type == 3 or boss_under:
+				continue
+			size = BOSS_SCALE[boss_type]
 		# Куча: каждая следующая крыса в клетке лезет на предыдущих.
 		var want := 0.0
 		if k != Kind.BOSS:
@@ -403,7 +491,7 @@ func render(delta := 1.0 / 60.0) -> void:
 		_body_buf[b + 9] = 0.0
 		_body_buf[b + 10] = c * sz
 		_body_buf[b + 11] = z
-		var tint: Color = TINT[k]
+		var tint: Color = BOSS_TINT[boss_type] if k == Kind.BOSS else TINT[k]
 		_body_buf[b + 12] = tint.r
 		_body_buf[b + 13] = tint.g
 		_body_buf[b + 14] = tint.b
@@ -480,3 +568,19 @@ func render(delta := 1.0 / 60.0) -> void:
 	_fill_eyes.visible_instance_count = fills
 	_carpet.buffer = _carpet_buf
 	_carpet.visible_instance_count = shown
+	_render_cultist()
+
+
+func _render_cultist() -> void:
+	var on := boss >= 0 and boss_type == 3 and dead[boss] == 0
+	_cultist.visible = on
+	_aura.visible = on
+	if not on:
+		return
+	var sway := 0.04 * sin(_time * 5.0)
+	var sc: float = BOSS_SCALE[3]
+	# Модель смотрит на +z — к толпе.
+	_cultist.transform = Transform3D(Basis.from_euler(Vector3(0.0, sway, sway * 0.5)).scaled(Vector3.ONE * sc), Vector3(px[boss], 0.0, pz[boss]))
+	var mat := _cultist.material_override as StandardMaterial3D
+	mat.emission_energy_multiplier = 1.0 + 3.0 * burn[boss]
+	_aura.position = Vector3(px[boss], 0.03, pz[boss])

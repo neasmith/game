@@ -14,6 +14,8 @@ signal mode_selected(mode: int)
 signal purchase_requested(item_id: String)
 signal shop_opened
 signal boon_chosen(index: int)
+signal lens_chosen(index: int)
+signal flash_requested
 
 ## Картинки интерфейса (временные, до рисованного интерфейса).
 const UI := ["button_primary", "button_secondary", "button_dark", "panel", "tile", "tile_blue", "bar_frame", "rat_king"]
@@ -21,10 +23,10 @@ const ICONS := [
 	"fire_rate", "damage", "spread", "squad", "rat", "crown", "coin",
 	"pause", "sound_on", "sound_off", "vibration_on", "vibration_off",
 ]
-const MODE_TITLES := ["THREE LANES", "ONE ROAD"]
+const MODE_TITLES := ["THREE LANES", "JOURNEY"]
 const MODE_HINTS := [
 	"Chapels on the left, chests on the right, rats in the middle",
-	"Rats and doors across the whole road. The crowd splits",
+	"Four districts, four monsters. Light the beacon",
 ]
 ## Тёмно-коричневый для надписей на пергаменте.
 const INK := Color("2b1a12")
@@ -34,7 +36,15 @@ var menu: Control
 var pause_menu: Control
 var over_menu: Control
 var boon_menu: Control
+var lens_menu: Control
 var _boon_buttons: Array[Button] = []
+var _boon_title: Label
+var _boon_map: HBoxContainer
+var _lens_buttons: Array[Button] = []
+var _location: Label
+var _boss_title: Label
+var _flash_button: Button
+var _flash_state := ""
 
 var _safe_top := 0.0
 var _safe_bottom := 0.0
@@ -95,7 +105,8 @@ func setup() -> void:
 	pause_menu = _build_pause()
 	over_menu = _build_over()
 	boon_menu = _build_boons()
-	for screen in [hud, menu, pause_menu, over_menu, boon_menu]:
+	lens_menu = _build_lenses()
+	for screen in [hud, menu, pause_menu, over_menu, boon_menu, lens_menu]:
 		add_child(screen)
 		screen.visible = false
 	_flash = ColorRect.new()
@@ -327,6 +338,8 @@ func _build_hud() -> Control:
 	corner.add_child(_distance)
 	_best = _label("", 40, false, Style.CANDLE, 8)
 	corner.add_child(_best)
+	_location = _label("", 40, false, Style.TEXT, 8)
+	corner.add_child(_location)
 	corner.add_child(_spacer(10))
 
 	var upgrades := HBoxContainer.new()
@@ -365,6 +378,7 @@ func _build_hud() -> Control:
 	_boss_box.offset_bottom = 330 + _safe_top + 190
 	_boss_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var boss_title := _label("THE RAT KING", 48, true, Style.BAD)
+	_boss_title = boss_title
 	boss_title.position = Vector2(150, 0)
 	boss_title.size = Vector2(630, 60)
 	boss_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -396,6 +410,22 @@ func _build_hud() -> Control:
 	_boss_box.add_child(portrait)
 	_boss_box.visible = false
 	root.add_child(_boss_box)
+
+	# «Вспышка» героя — большая кнопка внизу справа (на компьютере — пробел).
+	_flash_button = _button("FLASH", true)
+	_flash_button.custom_minimum_size = Vector2(300, 170)
+	_flash_button.add_theme_font_size_override("font_size", 60)
+	_flash_button.anchor_left = 1.0
+	_flash_button.anchor_right = 1.0
+	_flash_button.anchor_top = 1.0
+	_flash_button.anchor_bottom = 1.0
+	_flash_button.offset_left = -44 - 300
+	_flash_button.offset_right = -44
+	_flash_button.offset_top = -60 - 170 - _safe_bottom
+	_flash_button.offset_bottom = -60 - _safe_bottom
+	_flash_button.focus_mode = Control.FOCUS_NONE
+	_flash_button.pressed.connect(func(): flash_requested.emit())
+	root.add_child(_flash_button)
 
 	var banner_column := _center_column(0.3, 0)
 	_banner = _label("", 108)
@@ -447,8 +477,34 @@ func set_width_available(on: bool) -> void:
 	_upgrade_items[2].visible = on
 
 
-func set_boss(visible_now: bool, ratio := 1.0) -> void:
+func set_location(text: String) -> void:
+	_location.text = text
+
+
+## Кнопка «Вспышки»: готова, горит или сколько секунд до готовности.
+func set_flash(cooldown: float, active: bool) -> void:
+	var want := "on" if active else ("ready" if cooldown <= 0.0 else str(ceili(cooldown)))
+	if want == _flash_state:
+		return
+	_flash_state = want
+	match want:
+		"on":
+			_flash_button.text = "FLASH!"
+			_flash_button.modulate = Color(1.3, 1.15, 0.8)
+		"ready":
+			_flash_button.text = "FLASH"
+			_flash_button.modulate = Color.WHITE
+			_button_styles(_flash_button, "button_primary")
+		_:
+			_flash_button.text = want
+			_flash_button.modulate = Color(1, 1, 1, 0.55)
+			_button_styles(_flash_button, "button_secondary")
+
+
+func set_boss(visible_now: bool, ratio := 1.0, title := "") -> void:
 	_boss_box.visible = visible_now
+	if title != "":
+		_boss_title.text = title
 	_boss_ratio = clampf(ratio, 0.0, 1.0)
 	_boss_fill.size.x = 640.0 * _boss_ratio
 	_boss_shine.size.x = 640.0 * _boss_ratio
@@ -584,7 +640,7 @@ func _build_menu() -> Control:
 	bottom.add_child(_centered(shop_button))
 	bottom.add_child(_toggle_row())
 	# Модели сделаны в Tripo (бесплатные модели — по лицензии CC BY 4.0, нужна подпись).
-	var credit := _label("3D models made with Tripo", 28, false, Style.MUTED, 0)
+	var credit := _label("3D models made with Tripo and Meshy", 28, false, Style.MUTED, 0)
 	credit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	bottom.add_child(credit)
 	root.add_child(bottom)
@@ -772,10 +828,16 @@ func _build_boons() -> Control:
 	var column := _center_column(0.45, 34)
 	column.offset_top = -520
 	column.offset_bottom = 520
-	var title := _label("CHOOSE A GIFT", 96, true, Style.CANDLE)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	column.add_child(title)
-	var sub := _label("It lasts until the end of this run", 40, false, Style.MUTED, 0)
+	# Путь: пройденные локации светятся, следующая — белая, дальние — тёмные.
+	_boon_map = HBoxContainer.new()
+	_boon_map.alignment = BoxContainer.ALIGNMENT_CENTER
+	_boon_map.add_theme_constant_override("separation", 14)
+	_boon_map.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(_boon_map)
+	_boon_title = _label("CHOOSE A GIFT", 96, true, Style.CANDLE)
+	_boon_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(_boon_title)
+	var sub := _label("Choose a gift. It lasts until the end of this run", 40, false, Style.MUTED, 0)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(sub)
 	column.add_child(_spacer(20))
@@ -790,8 +852,23 @@ func _build_boons() -> Control:
 	return root
 
 
-## boons: [[id, название, описание], ...]
-func show_boons(boons: Array) -> void:
+## boons: [[id, название, описание], ...]; locations — названия локаций пути,
+## done — сколько пройдено, journey — показывать ли путь.
+func show_boons(boons: Array, locations: Array = [], done := 0, journey := false) -> void:
+	for child in _boon_map.get_children():
+		child.queue_free()
+	_boon_map.visible = journey
+	if journey:
+		var stops: Array = locations.duplicate()
+		stops.append("Beacon")
+		for i in stops.size():
+			if i > 0:
+				_boon_map.add_child(_label("·", 40, false, Style.MUTED, 0))
+			var color := Style.CANDLE if i < done else (Style.TEXT if i == done else Style.MUTED)
+			_boon_map.add_child(_label(str(stops[i]).replace("The ", ""), 36, false, color, 6))
+		_boon_title.text = "%s IS LIT" % str(locations[mini(done - 1, locations.size() - 1)]).to_upper()
+	else:
+		_boon_title.text = "CHOOSE A GIFT"
 	for i in _boon_buttons.size():
 		var button := _boon_buttons[i]
 		button.visible = i < boons.size()
@@ -820,6 +897,58 @@ func _centered(control: Control) -> CenterContainer:
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(control)
 	return box
+
+
+# ---------- выбор линзы ----------
+
+func _build_lenses() -> Control:
+	var root := _screen()
+	root.add_child(_dim())
+	var column := _center_column(0.45, 30)
+	column.offset_top = -520
+	column.offset_bottom = 520
+	var title := _label("CHOOSE A LENS", 96, true, Style.CANDLE)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(title)
+	var sub := _label("The lamplighter fits it to the lantern before the road", 40, false, Style.MUTED, 0)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(sub)
+	column.add_child(_spacer(20))
+	for i in 3:
+		var button := _button("", true)
+		button.custom_minimum_size = Vector2(900, 200)
+		button.add_theme_font_size_override("font_size", 50)
+		button.pressed.connect(func(): lens_chosen.emit(i))
+		column.add_child(_centered(button))
+		_lens_buttons.append(button)
+	column.add_child(_spacer(10))
+	var back := _button("Back", false)
+	back.pressed.connect(func():
+		hide_lenses()
+		menu.visible = true)
+	column.add_child(_centered(back))
+	root.add_child(column)
+	return root
+
+
+## lenses: [[id, название, описание, ...], ...]; current — последняя выбранная.
+func show_lenses(lenses: Array, current: int) -> void:
+	for i in _lens_buttons.size():
+		var button := _lens_buttons[i]
+		button.text = "%s\n%s" % [lenses[i][1], lenses[i][2]]
+		_button_styles(button, "button_primary" if i == current else "button_secondary")
+	menu.visible = false
+	lens_menu.visible = true
+	lens_menu.modulate.a = 0.0
+	create_tween().tween_property(lens_menu, "modulate:a", 1.0, 0.2)
+
+
+func hide_lenses() -> void:
+	lens_menu.visible = false
+
+
+func lenses_open() -> bool:
+	return lens_menu.visible
 
 
 # ---------- итоги ----------
@@ -906,6 +1035,7 @@ func show_menu(info: Dictionary) -> void:
 	pause_menu.visible = false
 	over_menu.visible = false
 	boon_menu.visible = false
+	lens_menu.visible = false
 	menu.visible = true
 	menu.modulate.a = 0.0
 	create_tween().tween_property(menu, "modulate:a", 1.0, 0.3)
@@ -916,7 +1046,9 @@ func show_hud(best: int) -> void:
 	pause_menu.visible = false
 	over_menu.visible = false
 	boon_menu.visible = false
+	lens_menu.visible = false
 	hud.visible = true
+	_flash_state = ""
 	_shown_distance = -1
 	set_distance(0)
 	set_best(best)
@@ -938,13 +1070,14 @@ func show_game_over(data: Dictionary) -> void:
 	hide_hint()
 	set_boss(false)
 	var record: bool = data.record
-	_over_title.text = "NEW RECORD!" if record else "THE LIGHT IS OUT"
-	_over_title.label_settings.font_color = Style.GOLD if record else Style.BAD
+	var beacon: bool = data.get("beacon", false)
+	_over_title.text = "NEW RECORD!" if record else ("BEACON LIT!" if beacon else "THE LIGHT IS OUT")
+	_over_title.label_settings.font_color = Style.GOLD if record or beacon else Style.BAD
 	_over_distance.text = "%d m" % data.distance
 	_over_best.text = "" if record else "Best: %d m" % data.best
 	_over_coins.text = "+%d" % data.coins
 	_over_stats[0].text = "Rats: %d" % data.kills
-	_over_stats[1].text = "Kings: %d" % data.bosses
+	_over_stats[1].text = "Bosses: %d" % data.bosses
 	_over_stats[2].text = "Crowd up to %d" % data.max_squad
 	_over_stats[3].text = "Upgrades: %d" % data.upgrades
 	over_menu.visible = true

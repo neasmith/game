@@ -2,11 +2,12 @@ class_name Squad
 extends Node3D
 ## Толпа горожан с повозкой-фонарём.
 ##
-## Повозка стоит в середине толпы, двое впереди тянут её за оглобли. Остальные
-## идут вокруг по «спирали подсолнуха», раздвинутой так, чтобы в середине
-## осталось место под повозку: каждый луч спирали отодвигается от центра на
-## край повозки, а площадь на человека остаётся прежней. Если толпа шире
-## предела, она сжимается с боков и вытягивается назад.
+## Повозка идёт впереди, двое тянут её за оглобли. Остальные идут за ней и по
+## бокам — фонарь светит вперёд, и стоять перед ним незачем. Места — половина
+## «спирали подсолнуха» (задняя), растянутая вширь почти на всю дорогу и
+## раздвинутая так, чтобы осталось место под повозку.
+## Когда повозка сдвигается, толпа перетекает за ней с запаздыванием, а у
+## стенки люди прижимаются к краю дороги.
 ##
 ## Каждый человек догоняет своё место на пружине со своей жёсткостью, поэтому
 ## при движении толпа тянется и толкается, а не едет одним куском.
@@ -14,9 +15,8 @@ extends Node3D
 ## Фонарь на повозке — оружие. Чем больше людей, тем жарче, длиннее и шире луч
 ## (растёт медленнее числа людей). Улучшения прибавляют жар, длину и ширину.
 ##
-## Люди — три MultiMesh: горожанка и старик (Tripo, без костей: покачиваются
-## шейдером) и горожанин (Meshy, настоящие ходьба и бег, запечённые в текстуру).
-## Анимацию считает видеокарта, процессор двигает только точки.
+## Люди — три MultiMesh лёгких моделей (~400 треугольников), без скелета:
+## покачивание считает видеокарта, процессор двигает только точки.
 
 const GOLDEN_ANGLE := 2.39996323
 ## Ёмкость буфера каждой модели.
@@ -30,9 +30,9 @@ const STRIDE := 20
 const OLD_SHARE := 0.28
 const MAN_SHARE := 0.36
 const MODELS := 3
-## Шагов в секунду у ходьбы и бега (длина клипов 1,03 и 0,63 с).
-const WALK_RATE := 0.97
-const RUN_RATE := 1.58
+## Насколько толпа шире, чем глубже (не больше), и отступ людей от края дороги.
+const CROWD_SPREAD := 2.2
+const EDGE_MARGIN := 0.18
 const PERSON_SCALE := 1.0
 
 ## Повозка: модель длиной 1 растягивается в CART_SCALE раз и разворачивается
@@ -45,6 +45,8 @@ const CART_BACK := 1.35
 ## Линза фонаря и концы оглобель относительно середины повозки.
 const LENS := Vector3(0.0, 0.42 * CART_SCALE, -0.07 * CART_SCALE)
 const HAULERS := [Vector3(-0.3, 0.0, -1.27), Vector3(0.3, 0.0, -1.27)]
+## Место героя на повозке (в координатах модели повозки, до разворота).
+const HERO_SEAT := Vector3(0.0, 0.2, -0.22)
 
 var game  # Game
 var balance: Balance
@@ -60,6 +62,10 @@ var perm_reach := 1.0
 var bonus_heat := 1.0
 var bonus_reach := 0.0
 var bonus_width := 0.0
+## Линза и герой: множители жара, длины и ширины луча.
+var lens_heat := 1.0
+var lens_reach := 1.0
+var lens_width := 1.0
 var running := false
 ## Пределы толпы для текущего режима.
 var max_half_width := 1.6
@@ -91,10 +97,6 @@ var _tint := PackedColorArray()
 var _buffer := PackedFloat32Array()
 var _multimeshes: Array[MultiMesh] = []
 var _materials: Array[ShaderMaterial] = []
-var _vat_material: ShaderMaterial
-## Сколько шагов прошла анимированная толпа и насколько она бежит (0..1).
-var _cycle := 0.0
-var _run_mix := 0.0
 var _rng := RandomNumberGenerator.new()
 var _time := 0.0
 var _label: Label3D
@@ -102,6 +104,11 @@ var _cart: MeshInstance3D
 var _cart_vx := 0.0
 var _cart_target_z := 1.2
 var _light: OmniLight3D
+## Огоньки факелов над людьми, герой на повозке, искры к фонарю.
+var _torches: MultiMesh
+var _torch_buf := PackedFloat32Array()
+var _hero: MeshInstance3D
+var _spark_timer := 0.0
 var _label_pulse := 0.0
 var _label_tint := Color.WHITE
 
@@ -125,7 +132,8 @@ func setup(game_ref, balance_ref: Balance) -> void:
 	_model.resize(CAPACITY)
 	_tint.resize(CAPACITY)
 	for i in CAPACITY:
-		_k[i] = _rng.randf_range(26.0, 60.0)
+		# Мягкие пружины: толпа заметно отстаёт от повозки и перетекает за ней.
+		_k[i] = _rng.randf_range(9.0, 22.0)
 		_ph[i] = _rng.randf() * TAU
 		_scale[i] = 1.0
 		_yaw[i] = _rng.randf_range(-0.28, 0.28)
@@ -144,13 +152,8 @@ func setup(game_ref, balance_ref: Balance) -> void:
 	_yaw[1] = 0.0
 
 	for m in MODELS:
-		var mesh: Mesh
-		if m == 2:
-			mesh = Models.vat_mesh(Models.TOWNSMAN, Models.TOWNSMAN_VAT)
-			_vat_material = mesh.surface_get_material(0) as ShaderMaterial
-		else:
-			mesh = Models.mesh_with([Models.WOMAN, Models.OLDMAN][m], Models.PEOPLE_SHADER)
-			_materials.append(mesh.surface_get_material(0) as ShaderMaterial)
+		var mesh := Models.mesh_with(Models.CROWD[m], Models.PEOPLE_SHADER)
+		_materials.append(mesh.surface_get_material(0) as ShaderMaterial)
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_colors = true
@@ -172,6 +175,32 @@ func setup(game_ref, balance_ref: Balance) -> void:
 	_cart.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_cart.top_level = true
 	add_child(_cart)
+
+	# Герой-фонарщик на повозке (пока модель горожанина; своя — потом).
+	_hero = MeshInstance3D.new()
+	_hero.mesh = Models.mesh_with(Models.CROWD[2], Models.PEOPLE_SHADER)
+	(_hero.mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("run_amount", 0.0)
+	_hero.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_hero.top_level = true
+	add_child(_hero)
+
+	# Факелы: у каждого огонёк над рукой.
+	var flame := QuadMesh.new()
+	flame.size = Vector2(1.0, 1.0)
+	flame.center_offset = Vector3(0.0, 0.5, 0.0)
+	flame.material = Models.shader_material(Models.FLAME_SHADER, null)
+	_torches = MultiMesh.new()
+	_torches.transform_format = MultiMesh.TRANSFORM_3D
+	_torches.use_custom_data = true
+	_torches.mesh = flame
+	_torches.instance_count = CAPACITY
+	_torches.visible_instance_count = 0
+	var torch_node := MultiMeshInstance3D.new()
+	torch_node.multimesh = _torches
+	torch_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	torch_node.top_level = true
+	add_child(torch_node)
+	_torch_buf.resize(CAPACITY * 16)
 
 	# Тёплый свет фонаря на толпу вокруг.
 	_light = OmniLight3D.new()
@@ -232,12 +261,12 @@ func set_count(value: int, instant := false) -> void:
 		_vx[i] = 0.0
 		_vz[i] = 0.0
 		if instant:
-			_px[i] = position.x + _tx[i]
+			_px[i] = _target_x(i, position.x)
 			_pz[i] = _tz[i]
 			_scale[i] = 1.0
 		else:
 			# Новенькие подбегают сзади и «вырастают».
-			_px[i] = position.x + _tx[i] + _rng.randf_range(-0.3, 0.3)
+			_px[i] = _target_x(i, position.x) + _rng.randf_range(-0.3, 0.3)
 			_pz[i] = _tz[i] + _rng.randf_range(0.3, 0.9)
 			_scale[i] = 0.15
 	_label.text = str(count)
@@ -259,19 +288,17 @@ func visible_count() -> int:
 	return _n
 
 
-## Места людей вокруг повозки (см. описание вверху). Считаются от середины
-## повозки, потом всё сдвигается так, чтобы передний край толпы был на FRONT_Z.
+## Места людей (см. описание вверху). Считаются от середины повозки, потом
+## всё сдвигается так, чтобы передний край (тянущие) был на FRONT_Z.
 func _layout() -> void:
 	var haulers := mini(_n, HAULERS.size())
 	var m := _n - haulers
 	var density := clampf(float(_n) / maxf(max_visible, 1.0), 0.0, 1.0)
 	var s := lerpf(balance.crowd_spacing, balance.crowd_spacing_dense, sqrt(density))
-	var r_max := s * sqrt(float(m))
-	var ax := 1.0
+	# Половина диска: на ту же площадь радиус в √2 больше.
+	var r_max := s * sqrt(2.0 * float(m))
 	var room := maxf(max_half_width - 0.2, CART_A + 0.2)
-	var limit := sqrt(maxf(room * room - CART_A * CART_A, 0.04))
-	if r_max > limit:
-		ax = limit / r_max
+	var ax := clampf(room / maxf(r_max, 0.01), 1.0, CROWD_SPREAD)
 	var az := 1.0 / ax
 	var min_z := -CART_FRONT
 	var max_z := CART_BACK
@@ -282,22 +309,20 @@ func _layout() -> void:
 		_tz[i] = h.z
 	for j in m:
 		var i := j + haulers
-		var r := s * sqrt(j + 0.5)
+		var r := s * sqrt(2.0 * (j + 0.5))
 		var angle := j * GOLDEN_ANGLE
 		var x := r * cos(angle) * ax
-		var z := r * sin(angle) * az
+		var z := absf(r * sin(angle)) * az
 		var d := sqrt(x * x + z * z)
 		var dx := 1.0
 		var dz := 0.0
 		if d > 0.0001:
 			dx = x / d
 			dz = z / d
-		var b := CART_FRONT if dz < 0.0 else CART_BACK
-		var edge := 1.0 / sqrt(dx * dx / (CART_A * CART_A) + dz * dz / (b * b))
+		var edge := 1.0 / sqrt(dx * dx / (CART_A * CART_A) + dz * dz / (CART_BACK * CART_BACK))
 		var d2 := sqrt(d * d + edge * edge)
 		_tx[i] = dx * d2
 		_tz[i] = dz * d2
-		min_z = minf(min_z, _tz[i])
 		max_z = maxf(max_z, _tz[i])
 		max_x = maxf(max_x, absf(_tx[i]))
 	_cart_target_z = FRONT_Z - min_z
@@ -307,8 +332,15 @@ func _layout() -> void:
 	depth_now = max_z - min_z + 0.4
 
 
+## Где человек должен стоять по x: за повозкой, но не дальше края дороги.
+func _target_x(i: int, cart: float) -> float:
+	var edge := Geo.ROAD_HALF - EDGE_MARGIN
+	return clampf(cart + _tx[i], -edge, edge)
+
+
+## Двигается повозка; толпа шире неё и у стенки прижимается к краю дороги.
 func clamp_position() -> void:
-	var limit := Geo.ROAD_HALF - half_width_now
+	var limit := Geo.ROAD_HALF - CART_A - 0.15
 	position.x = clampf(position.x, -limit, limit)
 
 
@@ -326,7 +358,7 @@ func crowd_fractions(edges: PackedFloat32Array) -> PackedFloat32Array:
 	if _n == 0:
 		return result
 	for i in _n:
-		var x := position.x + _tx[i]
+		var x := _target_x(i, position.x)
 		var best := 0
 		for p in parts:
 			if x >= edges[p * 2] and x < edges[p * 2 + 1]:
@@ -356,19 +388,19 @@ func heat() -> float:
 	if count <= 0:
 		return 0.0
 	var crowd := pow(float(count) / float(balance.start_count), balance.beam_heat_exponent)
-	return balance.beam_heat * crowd * pow(balance.heat_step, heat_level) * perm_heat * bonus_heat
+	return balance.beam_heat * crowd * pow(balance.heat_step, heat_level) * perm_heat * bonus_heat * lens_heat
 
 
 ## Длина луча от переднего края толпы, м.
 func reach() -> float:
 	var r := balance.beam_reach + balance.beam_reach_crowd * _crowd_root() + balance.reach_step * reach_level
-	return minf(r * perm_reach, balance.beam_reach_max) + bonus_reach
+	return (minf(r * perm_reach, balance.beam_reach_max) + bonus_reach) * lens_reach
 
 
 ## Половина ширины луча в дальнем конце, м.
 func beam_half_width() -> float:
 	var w := balance.beam_width + balance.beam_width_crowd * _crowd_root() + balance.width_step * width_level
-	return minf(w, balance.beam_width_max) + bonus_width
+	return (minf(w, balance.beam_width_max) + bonus_width) * lens_width
 
 
 ## Где линза фонаря в мире.
@@ -390,7 +422,7 @@ func animate(delta: float) -> void:
 	var wobble := 0.035 if running else 0.02
 	for i in _n:
 		var ph := _ph[i]
-		var tx := sx + _tx[i]
+		var tx := _target_x(i, sx) if i >= HAULERS.size() else sx + _tx[i]
 		var tz := _tz[i] + shift
 		if i >= HAULERS.size():
 			tx += wobble * sin(_time * 1.7 + ph)
@@ -409,12 +441,8 @@ func animate(delta: float) -> void:
 	var run := 1.0 if running else 0.12
 	for mat in _materials:
 		mat.set_shader_parameter("run_amount", run)
-	# Анимированные: на забеге бегут, в меню и на итогах медленно бредут.
-	_run_mix = move_toward(_run_mix, 1.0 if running else 0.0, dt * 2.0)
-	_cycle = fmod(_cycle + dt * lerpf(WALK_RATE * 0.45, RUN_RATE, _run_mix), 1000.0)
-	_vat_material.set_shader_parameter("cycle", _cycle)
-	_vat_material.set_shader_parameter("run_mix", _run_mix)
 	_animate_cart()
+	_sparks(dt)
 	var flicker := 1.0 + 0.05 * sin(_time * 13.0) + 0.035 * sin(_time * 29.0 + 1.3)
 	_light.position = lens_position() + Vector3(0.0, 1.3, -0.6)
 	_light.omni_range = half_width_now + depth_now * 0.5 + 2.5
@@ -425,6 +453,20 @@ func animate(delta: float) -> void:
 	_label.modulate = Color.WHITE.lerp(_label_tint, _label_pulse)
 
 
+## Искры летят от факелов к фонарю: толпа питает свет. Чем больше людей,
+## тем гуще поток.
+func _sparks(dt: float) -> void:
+	if not running or _n <= HAULERS.size() or game == null:
+		return
+	_spark_timer -= dt
+	var lens := lens_position()
+	while _spark_timer <= 0.0:
+		_spark_timer += 0.6 / sqrt(float(_n))
+		var i := _rng.randi_range(HAULERS.size(), _n - 1)
+		var from := Vector3(_px[i], 0.95 * _scale[i], _pz[i])
+		game.effects.spark(from, lens)
+
+
 ## Повозка покачивается на ходу и чуть поворачивает туда, куда её тянут.
 func _animate_cart() -> void:
 	_cart.visible = count > 0
@@ -433,6 +475,9 @@ func _animate_cart() -> void:
 	var roll := 0.02 * sin(_time * 4.5) if running else 0.0
 	var basis := Basis.from_euler(Vector3(bump, PI + yaw, roll)).scaled(Vector3.ONE * CART_SCALE)
 	_cart.global_transform = Transform3D(basis, Vector3(cart_x, 0.0, cart_z))
+	_hero.visible = _cart.visible
+	var hero_basis := Basis.from_euler(Vector3(bump, PI + yaw, roll)).scaled(Vector3.ONE * 0.85)
+	_hero.global_transform = Transform3D(hero_basis, Vector3(cart_x, 0.0, cart_z) + basis * HERO_SEAT)
 
 
 ## Переносит положения в буферы двух MultiMesh. Человек смотрит вперёд
@@ -460,6 +505,25 @@ func _write_buffers() -> void:
 		_buffer[b + 9] = 0.0
 		_buffer[b + 10] = c
 		_buffer[b + 11] = _pz[i]
+		# Огонёк факела над правой рукой (в координатах модели: x 0.16, y 0.95).
+		var t := i * 16
+		var fs := 0.17 * _scale[i]
+		_torch_buf[t] = fs
+		_torch_buf[t + 1] = 0.0
+		_torch_buf[t + 2] = 0.0
+		_torch_buf[t + 3] = _px[i] + c * 0.16 + s * 0.05
+		_torch_buf[t + 4] = 0.0
+		_torch_buf[t + 5] = fs
+		_torch_buf[t + 6] = 0.0
+		_torch_buf[t + 7] = sc * 0.95
+		_torch_buf[t + 8] = 0.0
+		_torch_buf[t + 9] = 0.0
+		_torch_buf[t + 10] = fs
+		_torch_buf[t + 11] = _pz[i] - s * 0.16 + c * 0.05
+		_torch_buf[t + 12] = _ph[i] * 5.0
+		_torch_buf[t + 13] = 0.55
+		_torch_buf[t + 14] = 0.0
+		_torch_buf[t + 15] = 0.0
 		var tint := _tint[i]
 		_buffer[b + 12] = tint.r
 		_buffer[b + 13] = tint.g
@@ -469,6 +533,8 @@ func _write_buffers() -> void:
 		_buffer[b + 17] = 1.0 if (i < HAULERS.size() and running) else 0.0
 		_buffer[b + 18] = 0.0
 		_buffer[b + 19] = 0.0
+	_torches.buffer = _torch_buf
+	_torches.visible_instance_count = _n
 	for m in MODELS:
 		_multimeshes[m].buffer = _buffer.slice(m * CAPACITY * STRIDE, (m + 1) * CAPACITY * STRIDE)
 		_multimeshes[m].visible_instance_count = counts[m]

@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://bo48w5ed1jh2b"
-path="res://.godot/imported/Rubik-Variable.ttf-0d6caa2cebc29bdfa43eba92e1157738.fontdata"
+uid="uid://bqq1142jsl3g1"
+path="res://.godot/imported/GrenzeGotisch-Bold.ttf-960a58c21251d4a43ac6b334aa7a20fe.fontdata"
 
 [deps]
 
-source_file="res://assets/fonts/Rubik-Variable.ttf"
-dest_files=["res://.godot/imported/Rubik-Variable.ttf-0d6caa2cebc29bdfa43eba92e1157738.fontdata"]
+source_file="res://assets/fonts/GrenzeGotisch-Bold.ttf"
+dest_files=["res://.godot/imported/GrenzeGotisch-Bold.ttf-960a58c21251d4a43ac6b334aa7a20fe.fontdata"]
 
 [params]
 

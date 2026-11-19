@@ -2,7 +2,7 @@
 
 A night town overrun by rats. The last townsfolk haul a lantern cart down the cobbled road, and its beam is their only weapon: every rat it lights catches fire. You drag the crowd left and right to steer the cart and its beam. The more people pull the cart, the hotter and longer the beam.
 
-Two endless modes, a shop between runs, no ads. "Lamplighters" is a working title.
+The main mode is a **journey**: four districts, each ending with its own monster, and a beacon at the end. Light it and the road goes on for a record. A shop between runs, no ads. "Lamplighters" is a working title.
 
 > This is the `experiment/full-game` branch: a complete version built end to end as an experiment. The `main` branch holds the step-by-step prototype.
 
@@ -10,18 +10,22 @@ Two endless modes, a shop between runs, no ads. "Lamplighters" is a working titl
   <img src="docs/screenshots/menu.png" width="160" alt="Menu">
   <img src="docs/screenshots/road.png" width="160" alt="One road">
   <img src="docs/screenshots/lanes.png" width="160" alt="Three lanes">
-  <img src="docs/screenshots/burning.png" width="160" alt="Rats burning in the beam">
-  <img src="docs/screenshots/boss.png" width="160" alt="The Rat King">
+  <img src="docs/screenshots/boss.png" width="160" alt="The Plague Cultist">
+  <img src="docs/screenshots/lens.png" width="160" alt="Choosing a lens">
+  <img src="docs/screenshots/gift.png" width="160" alt="A gift and the journey">
   <img src="docs/screenshots/shop.png" width="160" alt="Shop">
 </p>
 
 ## How it plays
 
-- **The cart is in the middle of the crowd.** Two townsfolk pull it by the shafts, the rest walk around it. New people join at the back.
-- **The beam is the weapon.** It lies on the road in front of the crowd: narrow at the cart, opening to its full width further out. Everything inside it burns at the same time. Heat fades towards the far end, like real light.
+- **The cart leads.** Two townsfolk pull it by the shafts; everyone else walks behind it and beside it, across the road. When the cart moves, the crowd flows after it with a lag and squeezes against the walls. Every townsperson carries a torch, and sparks fly from the torches into the lantern.
+- **The beam is the weapon.** An even cone from the lens: narrow at the cart, widening steadily to its full width at the far end. Everything inside it burns at the same time. Heat fades towards the far end, like real light.
+- **The lamplighter rides the cart.** Passive: +15% heat. Active: **Flash** (button bottom right, Space on a computer) — for 2 seconds the beam covers the whole road at full strength and 1.5× heat; recharges in 20 s.
+- **Choose a lens before the run:** Clear (balanced), Wide (shorter, 1.5× wider, a little cooler) or Focus (longer, narrower, 1.35× hotter).
 - **Rats fear the light:** inside the beam they slow down (chargers don't care, the king barely does).
 - **The crowd powers the lantern.** Heat grows with the square root of the crowd, reach and width grow a little too. Upgrades add **Heat**, **Reach** and **Width**, and you can see them on the road: the beam gets longer, wider and whiter.
-- **After each Rat King you choose one of three gifts** for the rest of the run: Blazing lens (heat ×1.35), Long lens (+4 m), Wide lens (+0.6 m, road only), Reinforcements (+35% people), Dread light (rats in the beam 30% slower), Kindling (doors and chapels light twice as fast). A king who reaches the crowd takes at least half of it.
+- **The journey:** The Outskirts, The Market, The Graveyard, The Cathedral. Each district is three waves and ends with its own boss: **the Rat King** (huge and tough; hordes flank you while you burn him), **the Brood Mother** (slow, keeps birthing fast rats until she burns), **the Burrower** (dives under the road and comes up closer, at the side) and **the Plague Cultist** (inside his aura the beam is weaker and rats stop fearing the light). Burn the fourth and the beacon is lit; the run goes on for a record. Three lanes cycle the same bosses.
+- **After each boss you choose one of three gifts** for the rest of the run: Blazing lens (heat ×1.35), Long lens (+4 m), Wide lens (+0.6 m, road only), Reinforcements (+35% people), Dread light (rats in the beam 30% slower), Kindling (doors and chapels light twice as fast). A king who reaches the crowd takes at least half of it.
 - **Rats come in hordes**, hundreds at a time, packed so tight they climb over each other into heaps. Far away in the dark you only see a dark mass and its eyes.
 
 ## Modes
@@ -54,15 +58,15 @@ The walls are low, so the beam shines over them. Standing at a wall you can burn
 
 ## The look
 
-- **Models made with [Tripo](https://www.tripo3d.ai)** from our concept art, in one painted, inked, dark gothic style: the lantern cart, a townswoman, an old man and a rat. They were reduced for phones (cart 6k triangles, people 1.6–1.7k, rat 900) with the tools in `tools/models/`.
-- **First animated townsman** (made with [Meshy](https://www.meshy.ai), rigged there with walk and run clips). A crowd of hundreds is one MultiMesh, which cannot play bones, so the clips are baked into a vertex animation texture: the shader reads each vertex's position and normal for the current frame. Every person has their own phase, so the crowd does not march in step; the crowd runs during a run and slows to a walk in the menu. 1.2k triangles, 24 frames per clip. The townswoman and the old man still only sway until they get rigged too.
+- **Models made with [Tripo](https://www.tripo3d.ai) and [Meshy](https://www.meshy.ai)** from our concept art, in one painted, inked, dark gothic style: the lantern cart, three townsfolk and a rat. Seen from above the crowd is a mass of people, so every townsperson is only ~400 triangles with no skeleton and just a gentle sway; the triangles go to the rats instead (up to 1400 on screen). Tools in `tools/models/`.
+- **Placeholders until the real models arrive:** the lamplighter is a townsman model, the bosses are tinted, resized rats, the cultist is the old man in purple.
 - **Night:** a dark moonlit town, fog, houses with lit windows, dead trees, graveyards. Most of the light comes from the lantern.
 - **The beam lights the stones themselves:** the road, ground and wall shaders read the beam's shape from global shader parameters, so lit cobblestones look lit, not painted over. A spotlight lights the rats, doors and people in the beam.
 - **Lamps along the road are lit up to your record.** Past it they are dark, and your crowd lights each one as it walks by. Braziers and a fallen lantern mark where your best run ended.
 
 ## Progression
 
-- **Candles** are the currency: 1 per 10 m and 15 per Rat King, plus 10% per Income level.
+- **Candles** are the currency: 1 per 10 m and 15 per boss, plus 10% per Income level.
 - **The shop:** Crowd (+2 people at the start per level), Reach (+4%), Heat (+8%), Income (+10%). Ten levels each; prices grow by about 38% a level.
 - **Records** are kept per mode.
 
@@ -181,7 +185,7 @@ python3 tools/gen_audio.py
 
 ## Credits and licences
 
-- **3D models:** made with [Tripo](https://www.tripo3d.ai) from our concept art (free models, CC BY 4.0), then reduced for phones. The menu shows "3D models made with Tripo".
+- **3D models:** made with [Tripo](https://www.tripo3d.ai) (free models, CC BY 4.0) and [Meshy](https://www.meshy.ai) from our concept art, then reduced for phones. The menu shows "3D models made with Tripo and Meshy".
 - Code, interface art, sounds and music: made for this project.
 - App icon and concept art: generated for this project from our own prompts.
-- Fonts: [Russo One](https://fonts.google.com/specimen/Russo+One) by Jovanny Lemonad and [Rubik](https://fonts.google.com/specimen/Rubik) by the Rubik Project Authors, both under the SIL Open Font License 1.1 (see `assets/fonts/`).
+- Fonts: [Grenze Gotisch](https://fonts.google.com/specimen/Grenze+Gotisch) by the Grenze Gotisch Project Authors (titles) and [Alegreya Sans](https://fonts.google.com/specimen/Alegreya+Sans) by the Alegreya Sans Project Authors (text), both under the SIL Open Font License 1.1 (see `assets/fonts/FONTS-OFL.txt`).

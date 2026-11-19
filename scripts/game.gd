@@ -10,6 +10,10 @@ extends Node3D
 ## Состояния: меню → забег → (пауза) → итоги → забег или меню.
 ## Сложность растёт волнами: волна длится balance.wave_length секунд, в конце
 ## каждой — передышка, каждая balance.boss_every-я кончается боссом.
+## Путь: четыре локации, каждая кончается своим боссом. Сожжён четвёртый —
+## маяк зажжён (победа), дальше дорога идёт без конца, на рекорд.
+## Герой-фонарщик на повозке: +15% жара и «Вспышка» по кнопке.
+## Перед забегом игрок выбирает линзу: она меняет форму луча.
 ## У волн есть характер: первые идут по плану, дальше — вперемешку.
 
 enum State { MENU, PLAYING, PAUSED, OVER, PICK }
@@ -34,6 +38,27 @@ const BOONS := [
 	["dread", "Dread light", "Rats in the beam move 30% slower"],
 	["kindling", "Kindling", "Doors and chapels light twice as fast"],
 ]
+
+## Локации пути и их боссы: название, подзаголовок при появлении.
+const LOCATIONS := ["The Outskirts", "The Market", "The Graveyard", "The Cathedral"]
+const BOSS_INFO := [
+	["THE RAT KING", "Don't let him reach you"],
+	["THE BROOD MOTHER", "Burn her before the brood swarms you"],
+	["THE BURROWER", "It strikes from below. Watch the sides"],
+	["THE PLAGUE CULTIST", "Near him the light fails"],
+]
+## Линзы: id, название, описание, множители жара, длины, ширины луча.
+const LENSES := [
+	["clear", "Clear lens", "Balanced beam", 1.0, 1.0, 1.0],
+	["wide", "Wide lens", "Short and wide: covers the road", 0.9, 0.7, 1.5],
+	["focus", "Focus lens", "Long and narrow, burns hotter", 1.35, 1.3, 0.6],
+]
+## Герой: прибавка к жару; «Вспышка» — столько секунд луч на всю дорогу, жарче
+## в FLASH_HEAT раз; перезарядка.
+const HERO_HEAT := 1.15
+const FLASH_TIME := 2.0
+const FLASH_HEAT := 1.5
+const FLASH_COOLDOWN := 20.0
 
 ## Полный свайп по экрану сдвигает толпу примерно на ширину дороги.
 const DRAG_SENSITIVITY := 0.0075
@@ -79,6 +104,13 @@ var coins_earned := 0
 var fear_bonus := 1.0
 var light_bonus := 1.0
 var _boons: Array = []
+## Маяк зажжён в этом забеге (все четыре босса сожжены).
+var beacon_lit := false
+## «Вспышка»: сколько ещё длится и сколько до готовности.
+var flash_left := 0.0
+var flash_cooldown := 0.0
+## Выбранная линза (номер в LENSES).
+var lens := 0
 
 var _group_timer := 0.0
 var _group_count := 0
@@ -161,7 +193,12 @@ func _ready() -> void:
 	ui.mode_selected.connect(_on_mode_selected)
 	ui.purchase_requested.connect(_on_purchase)
 	ui.boon_chosen.connect(_on_boon_chosen)
+	ui.lens_chosen.connect(_on_lens_chosen)
+	ui.flash_requested.connect(use_flash)
 	ui.shop_opened.connect(_click)
+	for i in LENSES.size():
+		if LENSES[i][0] == save.lens:
+			lens = i
 
 	sound.start_music()
 	get_viewport().size_changed.connect(_on_resize)
@@ -277,6 +314,11 @@ func start_run(seed_value := -1) -> void:
 	lost_by_kind.clear()
 	fear_bonus = 1.0
 	light_bonus = 1.0
+	beacon_lit = false
+	flash_left = 0.0
+	flash_cooldown = 0.0
+	enemies.boss_type = 0
+	_apply_lens()
 	coins_earned = 0
 	_group_timer = 1.6
 	_group_count = 0
@@ -292,7 +334,8 @@ func start_run(seed_value := -1) -> void:
 	state = State.PLAYING
 	ui.show_hud(_record_before)
 	ui.set_width_available(balance.width_max_level > 0)
-	ui.banner("Wave 1", FLAVOR_NAMES[flavor], Color.WHITE, 1.0)
+	ui.banner(LOCATIONS[0], "Wave 1 · " + FLAVOR_NAMES[flavor] if FLAVOR_NAMES[flavor] != "" else "Wave 1", Color.WHITE, 1.4)
+	ui.set_location(_location_text())
 	sound.set_muffled(false)
 	_tutorial = not save.tutorial[mode_id()] and not bot_mode
 	_tutorial_stage = 0
@@ -347,7 +390,7 @@ func _game_over() -> void:
 	effects.shake(0.5)
 	var data := {
 		"distance": meters, "best": maxi(save.best[mode_id()], meters), "record": record and _record_before > 0,
-		"kills": kills, "bosses": bosses, "max_squad": max_squad, "upgrades": upgrades_taken,
+		"kills": kills, "bosses": bosses, "max_squad": max_squad, "upgrades": upgrades_taken, "beacon": beacon_lit,
 		"coins": coins_earned, "total_coins": save.coins,
 	}
 	get_tree().create_timer(0.9, true, false, true).timeout.connect(_show_results.bind(data))
@@ -402,7 +445,9 @@ func _step(dt: float) -> void:
 	_director(dt)
 
 	squad.animate(dt)
+	_hero_step(dt)
 	beam.update_from(squad)
+	beam.set_flash(flash_left / FLASH_TIME if flash_left > 0.0 else 0.0)
 	var beam_on := squad.count > 0
 	enemies.process(dt, beam, beam_on)
 	if mode == Mode.LANES:
@@ -460,10 +505,7 @@ func _director(dt: float) -> void:
 		Phase.BOSS:
 			_group_timer -= dt
 			if _group_timer <= 0.0:
-				# Свита короля: небольшие стайки быстрых, чтобы было, от чего отвлечься.
-				_group_timer = 3.6
-				var half := Geo.field_half - 0.4
-				_blob(rng.randf_range(-half, half), 2 + level / 2, Enemies.Kind.FAST, 0.0)
+				_boss_escort()
 			if enemies.boss < 0 and phase_time > 1.0:
 				ui.set_boss(false)
 				_set_phase(Phase.CALM)
@@ -518,15 +560,51 @@ func _wave_flavor(wave: int) -> int:
 	return options[rng.randi_range(0, options.size() - 1)]
 
 
+## Какой босс ждёт в конце нынешней локации (после маяка — снова по кругу).
+func _boss_type() -> int:
+	return bosses % BOSS_INFO.size()
+
+
+func _location_text() -> String:
+	if beacon_lit:
+		return "Beyond the beacon"
+	var i := mini(bosses, LOCATIONS.size() - 1)
+	return "%s · %d/%d" % [LOCATIONS[i], i + 1, LOCATIONS.size()]
+
+
 func _start_boss() -> void:
 	_set_phase(Phase.BOSS)
 	_group_timer = 3.0
-	enemies.spawn(Enemies.Kind.BOSS, 0.0, Geo.SPAWN_Z - 4.0, level, 1.0, squad.heat() * balance.boss_heat_seconds)
-	ui.banner("THE RAT KING!", "Don't let him reach you", Style.BAD, 1.6)
-	ui.set_boss(true, 1.0)
+	var t := _boss_type()
+	enemies.boss_type = t
+	enemies.spawn(Enemies.Kind.BOSS, 0.0, Geo.SPAWN_Z - 4.0, level, 1.0, squad.heat() * balance.boss_heat_seconds * Enemies.BOSS_HP[t])
+	ui.banner(BOSS_INFO[t][0] + "!", BOSS_INFO[t][1], Style.BAD, 1.8)
+	ui.set_boss(true, 1.0, BOSS_INFO[t][0])
 	sound.play("boss_warn")
 	effects.shake(0.25)
 	_vibrate(60)
+
+
+## Свита босса — у каждого своя.
+func _boss_escort() -> void:
+	var half := Geo.field_half - 0.4
+	match enemies.boss_type:
+		0:
+			# Пока жгут короля, стаи обходят с боков.
+			_group_timer = 3.0
+			var side := -1.0 if rng.randf() < 0.5 else 1.0
+			_blob(side * (half - 0.3), 3 + level / 2, Enemies.Kind.NORMAL, 0.2)
+		1:
+			# Матка рожает сама.
+			_group_timer = 99.0
+		3:
+			# Культист ведёт стаю под своей защитой.
+			_group_timer = 3.2
+			if enemies.boss >= 0:
+				_blob(enemies.px[enemies.boss], 3 + level / 2, Enemies.Kind.NORMAL, 0.0)
+		_:
+			_group_timer = 3.6
+			_blob(rng.randf_range(-half, half), 2 + level / 2, Enemies.Kind.FAST, 0.0)
 
 
 func _spawn_group() -> void:
@@ -860,12 +938,16 @@ func on_token_taken(reward: int, pos: Vector3) -> void:
 
 
 func _boss_defeated(pos: Vector3) -> void:
+	var name: String = BOSS_INFO[enemies.boss_type][0]
 	bosses += 1
+	if mode == Mode.ROAD and not beacon_lit and bosses >= LOCATIONS.size():
+		_light_beacon(pos)
+		return
 	var subtitle := "Choose a gift"
 	if mode == Mode.ROAD:
 		doors.reward_next = true
 		subtitle += " · ×2 ahead"
-	ui.banner("THE KING BURNS!", subtitle, Style.GOLD, 1.2)
+	ui.banner(name.replace("THE ", "") + " BURNS!", subtitle, Style.GOLD, 1.2)
 	ui.flash(Style.GOLD, 0.45)
 	effects.burst(pos + Vector3(0.0, 1.0, 0.0), Style.GOLD, 60, 7.0, 0.16, 8.0, 1.1)
 	effects.shake(0.7)
@@ -898,7 +980,8 @@ func _offer_boons() -> void:
 		return
 	state = State.PICK
 	squad.running = false
-	get_tree().create_timer(0.8, true, false, true).timeout.connect(func(): ui.show_boons(_boons))
+	var done := bosses
+	get_tree().create_timer(0.8, true, false, true).timeout.connect(func(): ui.show_boons(_boons, LOCATIONS, done, mode == Mode.ROAD))
 
 
 func _on_boon_chosen(index: int) -> void:
@@ -909,6 +992,7 @@ func _on_boon_chosen(index: int) -> void:
 	_take_boon(_boons[index][0])
 	state = State.PLAYING
 	squad.running = true
+	_enter_location()
 
 
 func _take_boon(id: String) -> void:
@@ -931,6 +1015,70 @@ func _take_boon(id: String) -> void:
 		"kindling":
 			light_bonus *= 2.0
 	sound.play("token")
+
+
+## Новая локация после босса: название на экране.
+func _enter_location() -> void:
+	ui.set_location(_location_text())
+	if mode == Mode.ROAD and not beacon_lit:
+		ui.banner(LOCATIONS[mini(bosses, LOCATIONS.size() - 1)], "Next: " + BOSS_INFO[_boss_type()][0].capitalize(), Style.CANDLE, 1.6)
+
+
+## Четвёртый босс сожжён: маяк на соборе зажжён. Забег продолжается на рекорд.
+func _light_beacon(pos: Vector3) -> void:
+	beacon_lit = true
+	ui.banner("THE BEACON IS LIT!", "The city is saved. Now go as far as you can", Style.GOLD, 2.6)
+	ui.flash(Style.GOLD, 0.7)
+	ui.set_location(_location_text())
+	effects.burst(pos + Vector3(0.0, 1.0, 0.0), Style.GOLD, 90, 9.0, 0.18, 10.0, 1.4)
+	effects.shake(0.9)
+	sound.play("record")
+	_vibrate(150)
+	if not bot_mode:
+		save.beacons += 1
+		save.save()
+
+
+## Повозка с героем: lens — номер линзы.
+func _apply_lens() -> void:
+	var l: Array = LENSES[lens]
+	squad.lens_heat = l[3] * HERO_HEAT
+	squad.lens_reach = l[4]
+	squad.lens_width = l[5]
+
+
+## «Вспышка» героя: идёт и перезаряжается. Бот жмёт её, когда крыс много.
+func _hero_step(dt: float) -> void:
+	flash_left = maxf(0.0, flash_left - dt)
+	flash_cooldown = maxf(0.0, flash_cooldown - dt)
+	if bot_mode and flash_cooldown <= 0.0 and enemies.n > 40:
+		use_flash()
+	ui.set_flash(flash_cooldown, flash_left > 0.0)
+
+
+func use_flash() -> void:
+	if state != State.PLAYING or flash_cooldown > 0.0 or squad.count <= 0:
+		return
+	flash_left = FLASH_TIME
+	flash_cooldown = FLASH_COOLDOWN
+	ui.flash(Style.CANDLE, 0.3)
+	effects.shake(0.2)
+	sound.play("token", 0.7)
+	_vibrate(40)
+
+
+## Жар луча во время «Вспышки» выше.
+func flash_heat() -> float:
+	return FLASH_HEAT if flash_left > 0.0 else 1.0
+
+
+## Землекоп нырнул или вынырнул: земля и камни летят, на дороге яма.
+func on_boss_dig(pos: Vector3, down: bool) -> void:
+	effects.burst(pos + Vector3(0.0, 0.3, 0.0), Color(0.36, 0.27, 0.2), 30, 5.0, 0.18, 5.5, 0.9)
+	effects.scorch(pos, 1.3)
+	effects.shake(0.12 if down else 0.3)
+	if not down:
+		sound.play("bomb", 1.4)
 
 
 ## Толпа прошла мимо тёмного фонаря за рекордом — фонарь загорается.
@@ -1060,6 +1208,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			resume()
 	elif event.is_action_pressed("ui_accept"):
 		match state:
+			State.PLAYING:
+				use_flash()
 			State.MENU:
 				_on_start()
 			State.PAUSED:
@@ -1091,10 +1241,25 @@ func _on_menu() -> void:
 	enter_menu()
 
 
+## Касание в меню: сначала выбор линзы, потом забег.
 func _on_start() -> void:
+	if state != State.MENU or ui.lenses_open():
+		return
+	_click()
+	if bot_mode:
+		start_run()
+		return
+	ui.show_lenses(LENSES, lens)
+
+
+func _on_lens_chosen(index: int) -> void:
 	if state != State.MENU:
 		return
 	_click()
+	lens = index
+	save.lens = LENSES[index][0]
+	save.save()
+	ui.hide_lenses()
 	start_run()
 
 

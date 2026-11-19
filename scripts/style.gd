@@ -40,8 +40,11 @@ const RAT_PINK := Color(0.66, 0.4, 0.43)
 const RAT_EYE := Color(1.0, 0.86, 0.3)
 const BULLET := Color(1.0, 0.72, 0.28)
 
-const FONT_DISPLAY := "res://assets/fonts/RussoOne-Regular.ttf"
-const FONT_BODY := "res://assets/fonts/Rubik-Variable.ttf"
+## Заголовки — Grenze Gotisch (готический, но читаемый), текст — Alegreya Sans.
+## Временно, до рисованного интерфейса.
+const FONT_DISPLAY := "res://assets/fonts/GrenzeGotisch-Bold.ttf"
+const FONT_BODY := "res://assets/fonts/AlegreyaSans-Medium.ttf"
+const FONT_BODY_BOLD := "res://assets/fonts/AlegreyaSans-ExtraBold.ttf"
 
 static var _display: Font
 static var _bodies := {}
@@ -53,14 +56,12 @@ static func display_font() -> Font:
 	return _display
 
 
-## Rubik — шрифт с переменной толщиной: 400 обычный, 700 жирный.
+## Текст: обычный (до 600) или жирный (от 700).
 static func body_font(weight := 600) -> Font:
-	if not _bodies.has(weight):
-		var variation := FontVariation.new()
-		variation.base_font = load(FONT_BODY)
-		variation.variation_opentype = {"wght": weight}
-		_bodies[weight] = variation
-	return _bodies[weight]
+	var path := FONT_BODY_BOLD if weight >= 700 else FONT_BODY
+	if not _bodies.has(path):
+		_bodies[path] = load(path)
+	return _bodies[path]
 
 
 ## Надпись в 3D, всегда повёрнутая к камере и видная поверх всего.

@@ -1,0 +1,6 @@
+Grenze Gotisch — Copyright 2020 The Grenze Gotisch Project Authors (https://github.com/Omnibus-Type/Grenze-Gotisch)
+Alegreya Sans — Copyright 2013 The Alegreya Sans Project Authors (https://github.com/huertatipografica/Alegreya-Sans)
+
+Both fonts are licensed under the SIL Open Font License, Version 1.1:
+https://openfontlicense.org/open-font-license-official-text/
+Converted from the WOFF files of the Fontsource packages to TTF, otherwise unchanged.

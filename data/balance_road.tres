@@ -6,5 +6,5 @@
 script = ExtResource("1_balance")
 crowd_half_width = 3.3
 crowd_visible = 300
-beam_width = 2.0
+beam_width = 2.2
 group_scale = 1.6

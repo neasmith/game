@@ -8,12 +8,13 @@ extends RefCounted
 ## MultiMesh со своими шейдерами (движение и свечение считает видеокарта).
 
 const CART := "res://assets/models/cart.glb"
-const WOMAN := "res://assets/models/townswoman.glb"
-const OLDMAN := "res://assets/models/oldman.glb"
-## Горожанин из Meshy со скелетом. Анимации ходьбы и бега запечены в текстуру
-## (tools/models/vat.py): в игре костей нет, позу каждого кадра берёт шейдер.
-const TOWNSMAN := "res://assets/models/townsman.glb"
-const TOWNSMAN_VAT := "res://assets/models/townsman_vat.res"
+## Горожане толпы: лёгкие копии (~400 треугольников, текстура 256), без
+## скелета. Сверху толпа — это масса людей, а полигоны нужны крысам.
+const CROWD := [
+	"res://assets/models/crowd_woman.glb",
+	"res://assets/models/crowd_oldman.glb",
+	"res://assets/models/crowd_man.glb",
+]
 const RAT := "res://assets/models/rat.glb"
 ## Лёгкая крыса (300 треугольников) для массовки в стаях.
 const RAT_SMALL := "res://assets/models/rat_small.glb"
@@ -44,10 +45,11 @@ uniform float self_light = 0.2;
 varying vec3 v_tint;
 
 void vertex() {
-	float t = TIME * 10.0 + INSTANCE_CUSTOM.x;
+	// Спокойный шаг: лёгкое покачивание, без беготни.
+	float t = TIME * 6.0 + INSTANCE_CUSTOM.x;
 	float h = VERTEX.y;
-	VERTEX.y += run_amount * 0.035 * abs(sin(t));
-	VERTEX.x += run_amount * 0.025 * sin(t * 0.5) * h;
+	VERTEX.y += run_amount * 0.02 * abs(sin(t));
+	VERTEX.x += run_amount * 0.012 * sin(t * 0.5) * h;
 	// Тянущие повозку наклоняются вперёд (к -z после поворота модели — к +z в модели).
 	VERTEX.z += INSTANCE_CUSTOM.y * 0.22 * h;
 	v_tint = COLOR.rgb;
@@ -64,59 +66,18 @@ void fragment() {
 }
 """
 
-## Горожане с настоящей анимацией. Текстура анимации: столбец — вершина
-## (её номер в UV2.x), строки — кадры: сначала положения всех клипов
-## (ходьба, бег), потом нормали. cycle — сколько шагов пройдено (общий для всех),
-## INSTANCE_CUSTOM.x — своя фаза человека, чтобы толпа не шагала в ногу.
-## run_mix: 0 — ходьба, 1 — бег.
-const PEOPLE_VAT_SHADER := """
+## Аура культиста: тёмный фиолетовый круг на земле с медленной пульсацией.
+const AURA_SHADER := """
 shader_type spatial;
-render_mode cull_back;
-
-uniform sampler2D albedo_tex : source_color, filter_linear_mipmap;
-uniform sampler2D vat_tex : filter_nearest, repeat_disable;
-uniform float vat_width = 1.0;
-uniform float vat_frames = 24.0;
-uniform float vat_clips = 2.0;
-uniform float cycle = 0.0;
-uniform float run_mix = 1.0;
-uniform float self_light = 0.2;
-
-varying vec3 v_tint;
-
-void sample_clip(int col, float clip, float ph, out vec3 p, out vec3 n) {
-	float f = fract(ph) * vat_frames;
-	float f0 = floor(f);
-	float t = f - f0;
-	float f1 = mod(f0 + 1.0, vat_frames);
-	int r0 = int(clip * vat_frames + f0);
-	int r1 = int(clip * vat_frames + f1);
-	int nrm = int(vat_clips * vat_frames);
-	p = mix(texelFetch(vat_tex, ivec2(col, r0), 0).xyz, texelFetch(vat_tex, ivec2(col, r1), 0).xyz, t);
-	n = mix(texelFetch(vat_tex, ivec2(col, r0 + nrm), 0).xyz, texelFetch(vat_tex, ivec2(col, r1 + nrm), 0).xyz, t);
-}
-
-void vertex() {
-	int col = int(UV2.x * vat_width);
-	float ph = cycle + INSTANCE_CUSTOM.x * 0.15915;
-	vec3 pw; vec3 nw; vec3 pr; vec3 nr;
-	sample_clip(col, 0.0, ph, pw, nw);
-	sample_clip(col, 1.0, ph, pr, nr);
-	VERTEX = mix(pw, pr, run_mix);
-	NORMAL = normalize(mix(nw, nr, run_mix));
-	// Тянущие повозку наклоняются вперёд сильнее остальных.
-	VERTEX.z += INSTANCE_CUSTOM.y * 0.12 * VERTEX.y;
-	v_tint = COLOR.rgb;
-}
+render_mode unshaded, depth_draw_never, cull_disabled, shadows_disabled;
 
 void fragment() {
-	vec3 tex = texture(albedo_tex, UV).rgb;
-	ALBEDO = tex * v_tint;
-	ROUGHNESS = 0.92;
-	SPECULAR = 0.15;
-	RIM = 0.55;
-	RIM_TINT = 0.75;
-	EMISSION = tex * v_tint * self_light;
+	float d = length(UV - 0.5) * 2.0;
+	float ring = smoothstep(0.82, 0.95, d) * (1.0 - smoothstep(0.95, 1.0, d));
+	float fill = (1.0 - smoothstep(0.2, 1.0, d)) * 0.35;
+	float pulse = 0.75 + 0.25 * sin(TIME * 3.0 - d * 6.0);
+	ALBEDO = vec3(0.35, 0.1, 0.5) * (ring * 1.4 + fill * 0.4) * pulse;
+	ALPHA = clamp(ring * 0.9 + fill, 0.0, 1.0) * pulse;
 }
 """
 
@@ -311,20 +272,6 @@ static func mesh_with(path: String, code: String) -> Mesh:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	mesh.surface_set_material(0, shader_material(code, model.get("texture")))
-	return mesh
-
-
-## Сетка горожанина с запечённой анимацией. Рамка видимости шире позы
-## первого кадра: на бегу руки и ноги выходят за неё.
-static func vat_mesh(path: String, vat_path: String) -> Mesh:
-	var mesh := mesh_with(path, PEOPLE_VAT_SHADER) as ArrayMesh
-	var vat := load(vat_path) as Texture2D
-	var mat := mesh.surface_get_material(0) as ShaderMaterial
-	mat.set_shader_parameter("vat_tex", vat)
-	mat.set_shader_parameter("vat_width", float(vat.get_width()))
-	mat.set_shader_parameter("vat_frames", float(vat.get_meta("frames", 24)))
-	mat.set_shader_parameter("vat_clips", float(vat.get_meta("clips", 2)))
-	mesh.custom_aabb = AABB(Vector3(-0.5, -0.05, -0.6), Vector3(1.0, 1.2, 1.2))
 	return mesh
 
 

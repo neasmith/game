@@ -2,19 +2,19 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bwewaxvj46wc"
-path="res://.godot/imported/townswoman_0.jpg-6508edb0f808f4a80f6faa533ccd73cb.ctex"
+uid="uid://c5x0nhq33wl73"
+path="res://.godot/imported/crowd_oldman_0.png-a255259d5b8c3761bccdbd94c9437e3f.ctex"
 metadata={
 "vram_texture": false
 }
 generator_parameters={
-"md5": "f8393375f2e962b8cb3b361e4f94e157"
+"md5": "f993beb0ce6b266ea1e4ec0bd2f4f5a5"
 }
 
 [deps]
 
-source_file="res://assets/models/townswoman_0.jpg"
-dest_files=["res://.godot/imported/townswoman_0.jpg-6508edb0f808f4a80f6faa533ccd73cb.ctex"]
+source_file="res://assets/models/crowd_oldman_0.png"
+dest_files=["res://.godot/imported/crowd_oldman_0.png-a255259d5b8c3761bccdbd94c9437e3f.ctex"]
 
 [params]
 

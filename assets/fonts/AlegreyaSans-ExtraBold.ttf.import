@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://b8n64lnqswldp"
-path="res://.godot/imported/RussoOne-Regular.ttf-6dfa1e4f3354d5ba40d0775191309a1f.fontdata"
+uid="uid://cb217thybym7s"
+path="res://.godot/imported/AlegreyaSans-ExtraBold.ttf-4163580433febf3231edaf56aa3b33e3.fontdata"
 
 [deps]
 
-source_file="res://assets/fonts/RussoOne-Regular.ttf"
-dest_files=["res://.godot/imported/RussoOne-Regular.ttf-6dfa1e4f3354d5ba40d0775191309a1f.fontdata"]
+source_file="res://assets/fonts/AlegreyaSans-ExtraBold.ttf"
+dest_files=["res://.godot/imported/AlegreyaSans-ExtraBold.ttf-4163580433febf3231edaf56aa3b33e3.fontdata"]
 
 [params]
 

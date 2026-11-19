@@ -9,7 +9,7 @@ const PATH := "user://save.cfg"
 const LEGACY_NAMES := ["Последний огонь", "Squad vs Slime"]
 ## Версия баланса. Когда баланс меняется так, что старые рекорды ничего не значат,
 ## число растёт, и рекорды обнуляются. Настройки, монеты и покупки остаются.
-const BALANCE_VERSION := 4
+const BALANCE_VERSION := 5
 const MODES := ["lanes", "road"]
 
 ## Рекорд дистанции по режимам.
@@ -24,8 +24,11 @@ var tutorial := {"lanes": false, "road": false}
 var coins := 0
 ## Уровни постоянных улучшений (см. Meta.ITEMS).
 var shop := {}
-## Последний выбранный режим.
-var mode := "lanes"
+## Последний выбранный режим (новые игроки начинают с пути).
+var mode := "road"
+## Последняя выбранная линза и сколько раз зажжён маяк.
+var lens := "clear"
+var beacons := 0
 
 
 static func load_or_new() -> SaveData:
@@ -49,9 +52,11 @@ static func load_or_new() -> SaveData:
 	data.total_kills = int(file.get_value("stats", "kills", 0))
 	data.sound = bool(file.get_value("settings", "sound", true))
 	data.vibration = bool(file.get_value("settings", "vibration", true))
-	data.mode = str(file.get_value("settings", "mode", "lanes"))
+	data.mode = str(file.get_value("settings", "mode", "road"))
 	if not data.mode in MODES:
-		data.mode = "lanes"
+		data.mode = "road"
+	data.lens = str(file.get_value("settings", "lens", "clear"))
+	data.beacons = int(file.get_value("stats", "beacons", 0))
 	for m in MODES:
 		data.tutorial[m] = bool(file.get_value("tutorial", m, false))
 	# Старое сохранение: обучение пройдено в «трёх полосах».
@@ -78,6 +83,8 @@ func save() -> void:
 	file.set_value("settings", "sound", sound)
 	file.set_value("settings", "vibration", vibration)
 	file.set_value("settings", "mode", mode)
+	file.set_value("settings", "lens", lens)
+	file.set_value("stats", "beacons", beacons)
 	for m in MODES:
 		file.set_value("tutorial", m, tutorial[m])
 	file.set_value("meta", "coins", coins)

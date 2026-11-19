@@ -2,19 +2,19 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cpt1w71j07lh7"
-path="res://.godot/imported/townsman_0.png-bfc5bcda089547b852e816d4a9346ea1.ctex"
+uid="uid://k07w3gcpq1x4"
+path="res://.godot/imported/crowd_man_0.png-5d6840769b3742b6593840c754b296d2.ctex"
 metadata={
 "vram_texture": false
 }
 generator_parameters={
-"md5": "11ec385e9933bc8d87e61a53472dda75"
+"md5": "c1b7fa5908da8f7d50d5df8cd4ddf068"
 }
 
 [deps]
 
-source_file="res://assets/models/townsman_0.png"
-dest_files=["res://.godot/imported/townsman_0.png-bfc5bcda089547b852e816d4a9346ea1.ctex"]
+source_file="res://assets/models/crowd_man_0.png"
+dest_files=["res://.godot/imported/crowd_man_0.png-5d6840769b3742b6593840c754b296d2.ctex"]
 
 [params]
 

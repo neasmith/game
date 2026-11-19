@@ -2,9 +2,9 @@ class_name Beam
 extends Node3D
 ## Луч фонаря — единственное оружие толпы.
 ##
-## Луч лежит на дороге перед толпой: начинается у её переднего края и тянется
-## вперёд на reach метров. У толпы он уже (NEAR от полной ширины), к RAMP
-## своей длины раскрывается до полной половины ширины half_width.
+## Луч лежит на дороге перед повозкой: начинается у её переднего края и тянется
+## вперёд на reach метров. Это ровный конус: у фонаря NEAR от полной ширины,
+## дальше расширяется равномерно до полной половины ширины half_width в конце.
 ## Все крысы в луче горят одновременно (урон в секунду каждой — heat у толпы,
 ## к дальнему концу луча слабее).
 ## Двери, панели и ящики луч проходит насквозь и «заряжает»: чем большая
@@ -17,8 +17,8 @@ extends Node3D
 ## горит), прожектор, который освещает крыс, людей и двери, и сияющая линза.
 ## Чем жарче луч, тем он светлее и ярче.
 
-const NEAR := 0.3
-const RAMP := 0.55
+const NEAR := 0.4
+const RAMP := 1.0
 ## Жар в дальнем конце луча (доля от жара у толпы): свет слабеет с расстоянием.
 const FAR_HEAT := 0.4
 ## Слой отрисовки дороги и земли: прожектор их не освещает.
@@ -41,7 +41,6 @@ float beam_mask(vec3 w, out float rim) {
 	float d = beam_a.y - w.z;
 	float reach = beam_a.z;
 	float t = clamp(d / max(beam_b.y * reach, 0.01), 0.0, 1.0);
-	t = t * t * (3.0 - 2.0 * t);
 	float hw = beam_a.w * (beam_b.x + (1.0 - beam_b.x) * t);
 	float edge = abs(w.x - beam_a.x) / max(hw, 0.01);
 	float side = 1.0 - smoothstep(0.88, 1.03, edge);
@@ -84,6 +83,9 @@ var clip_lo := -100.0
 var clip_hi := 100.0
 ## Уровень жара от 0 до 1 — для цвета и яркости.
 var glow := 0.0
+## «Вспышка» героя: луч на всю ширину дороги от самой повозки, без ослабления.
+var flashing := false
+var _near := NEAR
 
 var _time := 0.0
 var _lens := Vector3.ZERO
@@ -149,10 +151,18 @@ func update_from(squad: Squad) -> void:
 	glow = clampf(0.25 * log(maxf(heat / squad.balance.beam_heat, 1.0)) / log(2.0) * 0.5 + 0.6 * levels, 0.0, 1.0)
 
 
+## Включает и выключает «Вспышку» (после update_from, каждый кадр).
+func set_flash(amount: float) -> void:
+	flashing = amount > 0.0
+	_near = 1.0 if flashing else NEAR
+	if flashing:
+		half_width = Geo.ROAD_HALF + 0.3
+		glow = 1.0
+
+
 func half_width_at(d: float) -> float:
 	var t := clampf(d / maxf(RAMP * reach, 0.01), 0.0, 1.0)
-	t = t * t * (3.0 - 2.0 * t)
-	return half_width * (NEAR + (1.0 - NEAR) * t)
+	return half_width * (_near + (1.0 - _near) * t)
 
 
 ## Отрезок по x, который луч освещает на глубине z. Пустой, если x > y.
@@ -185,7 +195,7 @@ func covers(x: float, z: float, r: float) -> bool:
 ## Жар на глубине z: у толпы полный, к концу луча слабеет до FAR_HEAT.
 func heat_at(z: float) -> float:
 	var d := clampf(start_z - z, 0.0, reach)
-	return heat * lerpf(1.0, FAR_HEAT, d / maxf(reach, 0.01))
+	return heat * lerpf(1.0, 1.0 if flashing else FAR_HEAT, d / maxf(reach, 0.01))
 
 
 ## Какая доля луча на глубине z падает на отрезок [lo, hi] (для дверей и панелей).
@@ -207,12 +217,12 @@ func render(delta: float, on: bool) -> void:
 		return
 	# Размеры на экране догоняют настоящие плавно.
 	_shown_reach = move_toward(_shown_reach, reach, delta * 12.0)
-	_shown_width = move_toward(_shown_width, half_width, delta * 3.0)
+	_shown_width = move_toward(_shown_width, half_width, delta * (14.0 if flashing else 3.0))
 	var color := Color(1.0, 0.45, 0.13).lerp(Color(1.0, 0.68, 0.32), glow)
 	var c := Vector3(color.r, color.g, color.b)
 	var flicker := 1.0 + 0.04 * sin(_time * 17.0) + 0.03 * sin(_time * 31.0 + 0.7)
 	RenderingServer.global_shader_parameter_set("beam_a", Vector4(origin_x, start_z, _shown_reach, _shown_width))
-	RenderingServer.global_shader_parameter_set("beam_b", Vector4(NEAR, RAMP, clip_lo, clip_hi))
+	RenderingServer.global_shader_parameter_set("beam_b", Vector4(_near, RAMP, clip_lo, clip_hi))
 	RenderingServer.global_shader_parameter_set("beam_c", Vector4(color.r, color.g, color.b, (3.2 + 1.4 * glow) * flicker))
 
 	# Линза смотрит вперёд, вспышка — в камеру.

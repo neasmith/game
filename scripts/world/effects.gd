@@ -196,6 +196,13 @@ func ember(pos: Vector3, spread: float) -> void:
 
 ## Крыса сгорела: вспышка, рой искр, клуб пепла и тлеющая подпалина.
 ## size — длина крысы, м.
+## Искра от факела, летящая к фонарю (долетает за ~0,55 с).
+func spark(from: Vector3, to: Vector3) -> void:
+	var life := _rng.randf_range(0.45, 0.65)
+	var vel := (to - from) / life + Vector3(_rng.randf_range(-0.4, 0.4), 0.6, 0.0)
+	_add(from, vel, life, _rng.randf_range(0.03, 0.05), Color(1.0, _rng.randf_range(0.55, 0.8), 0.2, 1.0), 0.0)
+
+
 func burn_death(pos: Vector3, ash: Color, size: float) -> void:
 	_deaths += 1
 	var full := _deaths <= FULL_DEATHS_PER_FRAME or size > 1.2
