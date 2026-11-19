@@ -13,6 +13,7 @@ signal vibration_toggled(on: bool)
 signal mode_selected(mode: int)
 signal purchase_requested(item_id: String)
 signal shop_opened
+signal boon_chosen(index: int)
 
 ## Картинки интерфейса (временные, до рисованного интерфейса).
 const UI := ["button_primary", "button_secondary", "button_dark", "panel", "tile", "tile_blue", "bar_frame", "rat_king"]
@@ -32,6 +33,8 @@ var hud: Control
 var menu: Control
 var pause_menu: Control
 var over_menu: Control
+var boon_menu: Control
+var _boon_buttons: Array[Button] = []
 
 var _safe_top := 0.0
 var _safe_bottom := 0.0
@@ -91,7 +94,8 @@ func setup() -> void:
 	menu = _build_menu()
 	pause_menu = _build_pause()
 	over_menu = _build_over()
-	for screen in [hud, menu, pause_menu, over_menu]:
+	boon_menu = _build_boons()
+	for screen in [hud, menu, pause_menu, over_menu, boon_menu]:
 		add_child(screen)
 		screen.visible = false
 	_flash = ColorRect.new()
@@ -760,6 +764,49 @@ func _build_pause() -> Control:
 	return root
 
 
+# ---------- дары короля ----------
+
+func _build_boons() -> Control:
+	var root := _screen()
+	root.add_child(_dim())
+	var column := _center_column(0.45, 34)
+	column.offset_top = -520
+	column.offset_bottom = 520
+	var title := _label("CHOOSE A GIFT", 96, true, Style.CANDLE)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(title)
+	var sub := _label("It lasts until the end of this run", 40, false, Style.MUTED, 0)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(sub)
+	column.add_child(_spacer(20))
+	for i in 3:
+		var button := _button("", true)
+		button.custom_minimum_size = Vector2(900, 200)
+		button.add_theme_font_size_override("font_size", 50)
+		button.pressed.connect(func(): boon_chosen.emit(i))
+		column.add_child(_centered(button))
+		_boon_buttons.append(button)
+	root.add_child(column)
+	return root
+
+
+## boons: [[id, название, описание], ...]
+func show_boons(boons: Array) -> void:
+	for i in _boon_buttons.size():
+		var button := _boon_buttons[i]
+		button.visible = i < boons.size()
+		if i < boons.size():
+			button.text = "%s\n%s" % [boons[i][1], boons[i][2]]
+			_button_styles(button, "button_primary")
+	boon_menu.visible = true
+	boon_menu.modulate.a = 0.0
+	create_tween().tween_property(boon_menu, "modulate:a", 1.0, 0.25)
+
+
+func hide_boons() -> void:
+	boon_menu.visible = false
+
+
 func _dim() -> ColorRect:
 	var dim := ColorRect.new()
 	dim.color = Color(0.02, 0.02, 0.04, 0.66)
@@ -858,6 +905,7 @@ func show_menu(info: Dictionary) -> void:
 	hud.visible = false
 	pause_menu.visible = false
 	over_menu.visible = false
+	boon_menu.visible = false
 	menu.visible = true
 	menu.modulate.a = 0.0
 	create_tween().tween_property(menu, "modulate:a", 1.0, 0.3)
@@ -867,6 +915,7 @@ func show_hud(best: int) -> void:
 	menu.visible = false
 	pause_menu.visible = false
 	over_menu.visible = false
+	boon_menu.visible = false
 	hud.visible = true
 	_shown_distance = -1
 	set_distance(0)

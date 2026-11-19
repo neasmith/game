@@ -348,7 +348,7 @@ func apply_beam(beam: Beam, delta: float) -> void:
 			var share := beam.share_on(z, edges[i * 2], edges[i * 2 + 1])
 			if share <= 0.0:
 				continue
-			_light(row, row.doors[i], beam.heat * delta * share)
+			_light(row, row.doors[i], beam.heat * delta * share * game.light_bonus)
 
 
 func _light(row: Row, d: Door, amount: float) -> void:

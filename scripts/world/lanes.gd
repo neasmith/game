@@ -275,7 +275,7 @@ func apply_beam(beam: Beam, delta: float) -> void:
 		var gx: float = g.node.position.x
 		var share := beam.share_on(gz, gx - GATE_WIDTH * 0.5, gx + GATE_WIDTH * 0.5)
 		if share > 0.0:
-			_pump(g, beam.heat * delta * share)
+			_pump(g, beam.heat * delta * share * game.light_bonus)
 	for c in crates:
 		if c.broken:
 			continue
@@ -283,7 +283,7 @@ func apply_beam(beam: Beam, delta: float) -> void:
 		var cx: float = c.node.position.x
 		var share := beam.share_on(cz, cx - 0.7, cx + 0.7)
 		if share > 0.0:
-			_damage_crate(c, beam.heat * delta * share)
+			_damage_crate(c, beam.heat * delta * share * game.light_bonus)
 
 
 func process(delta: float, speed: float, squad_x: float) -> void:

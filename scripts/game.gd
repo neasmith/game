@@ -12,7 +12,7 @@ extends Node3D
 ## каждой — передышка, каждая balance.boss_every-я кончается боссом.
 ## У волн есть характер: первые идут по плану, дальше — вперемешку.
 
-enum State { MENU, PLAYING, PAUSED, OVER }
+enum State { MENU, PLAYING, PAUSED, OVER, PICK }
 enum Phase { ACTIVE, CALM, BOSS }
 enum Mode { LANES, ROAD }
 enum Flavor { MIXED, SWARM, HEAVY, LINES, CHARGE, JUMP, BROOD, PINCER, WALL }
@@ -24,6 +24,17 @@ const WAVE_PLAN := [
 	Flavor.MIXED, Flavor.SWARM, Flavor.LINES, Flavor.CHARGE, Flavor.HEAVY,
 	Flavor.JUMP, Flavor.PINCER, Flavor.BROOD, Flavor.WALL,
 ]
+## Дары после короля: игрок выбирает один из трёх. Каждый заметно меняет забег.
+## id, название, описание; WIDTH бывает только на дороге.
+const BOONS := [
+	["heat", "Blazing lens", "Beam heat ×1.35"],
+	["reach", "Long lens", "Beam reach +4 m"],
+	["width", "Wide lens", "Beam width +0.6 m"],
+	["people", "Reinforcements", "+35% people (at least 12)"],
+	["dread", "Dread light", "Rats in the beam move 30% slower"],
+	["kindling", "Kindling", "Doors and chapels light twice as fast"],
+]
+
 ## Полный свайп по экрану сдвигает толпу примерно на ширину дороги.
 const DRAG_SENSITIVITY := 0.0075
 const KEY_SPEED := 9.0
@@ -64,6 +75,10 @@ var upgrades_taken := 0
 var lost := 0
 var lost_by_kind := {}
 var coins_earned := 0
+## Дары этого забега.
+var fear_bonus := 1.0
+var light_bonus := 1.0
+var _boons: Array = []
 
 var _group_timer := 0.0
 var _group_count := 0
@@ -145,6 +160,7 @@ func _ready() -> void:
 	ui.vibration_toggled.connect(_on_vibration_toggled)
 	ui.mode_selected.connect(_on_mode_selected)
 	ui.purchase_requested.connect(_on_purchase)
+	ui.boon_chosen.connect(_on_boon_chosen)
 	ui.shop_opened.connect(_click)
 
 	sound.start_music()
@@ -259,6 +275,8 @@ func start_run(seed_value := -1) -> void:
 	upgrades_taken = 0
 	lost = 0
 	lost_by_kind.clear()
+	fear_bonus = 1.0
+	light_bonus = 1.0
 	coins_earned = 0
 	_group_timer = 1.6
 	_group_count = 0
@@ -364,7 +382,7 @@ func _process(delta: float) -> void:
 		State.PLAYING:
 			_keyboard(dt)
 			_step(dt)
-		State.PAUSED:
+		State.PAUSED, State.PICK:
 			squad.animate(0.0)
 		State.OVER:
 			_over_time += dt
@@ -768,6 +786,9 @@ func on_enemy_killed(kind: int, pos: Vector3, size: float, ash: Color) -> void:
 func on_breach(kind: int, hp_left: float, pos: Vector3, size: float, ash: Color) -> void:
 	# Король считается так же, как все: почти сожжённый король оставляет шанс выжить.
 	var loss := maxi(1, ceili(hp_left / balance.soldier_value_at(level)))
+	if kind == Enemies.Kind.BOSS:
+		# Дошедший король — беда: забирает не меньше половины толпы.
+		loss = maxi(loss, ceili(squad.count * 0.5))
 	loss = mini(loss, squad.count)
 	lost += loss
 	lost_by_kind[kind] = lost_by_kind.get(kind, 0) + loss
@@ -840,32 +861,76 @@ func on_token_taken(reward: int, pos: Vector3) -> void:
 
 func _boss_defeated(pos: Vector3) -> void:
 	bosses += 1
-	var reinforcements := _reinforcement_size()
-	squad.add(reinforcements)
-	var options: Array[int] = []
-	if squad.heat_level < balance.heat_max_level:
-		options.append(Lanes.Reward.HEAT)
-	if squad.reach_level < balance.reach_max_level:
-		options.append(Lanes.Reward.REACH)
-	var subtitle := "+%d people" % reinforcements
-	if not options.is_empty():
-		var reward: int = options[rng.randi_range(0, options.size() - 1)]
-		_apply_upgrade(reward)
-		upgrades_taken += 1
-		subtitle += " · %s +1" % Lanes.REWARD_NAMES[reward]
+	var subtitle := "Choose a gift"
 	if mode == Mode.ROAD:
 		doors.reward_next = true
 		subtitle += " · ×2 ahead"
-	ui.banner("THE KING BURNS!", subtitle, Style.GOLD, 1.8)
+	ui.banner("THE KING BURNS!", subtitle, Style.GOLD, 1.2)
 	ui.flash(Style.GOLD, 0.45)
 	effects.burst(pos + Vector3(0.0, 1.0, 0.0), Style.GOLD, 60, 7.0, 0.16, 8.0, 1.1)
 	effects.shake(0.7)
 	sound.play("boss_die")
 	_vibrate(90)
 	ui.set_boss(false)
-	if not bot_mode:
-		Engine.time_scale = 0.35
-		_slowmo_until = Time.get_ticks_msec() + 650
+	_offer_boons()
+
+
+## Три случайных дара из доступных. Бот выбирает сразу, игрок — на экране.
+func _offer_boons() -> void:
+	var pool := []
+	for b in BOONS:
+		if b[0] == "width" and balance.width_max_level <= 0:
+			continue
+		pool.append(b)
+	for i in range(pool.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp = pool[i]
+		pool[i] = pool[j]
+		pool[j] = tmp
+	_boons = pool.slice(0, 3)
+	if bot_mode:
+		# Бот берёт жар, людей или дальность — что выпало первым из этого списка.
+		for want in ["heat", "people", "reach", "width", "dread", "kindling"]:
+			for b in _boons:
+				if b[0] == want:
+					_take_boon(b[0])
+					return
+		return
+	state = State.PICK
+	squad.running = false
+	get_tree().create_timer(0.8, true, false, true).timeout.connect(func(): ui.show_boons(_boons))
+
+
+func _on_boon_chosen(index: int) -> void:
+	if state != State.PICK or index >= _boons.size():
+		return
+	_click()
+	ui.hide_boons()
+	_take_boon(_boons[index][0])
+	state = State.PLAYING
+	squad.running = true
+
+
+func _take_boon(id: String) -> void:
+	upgrades_taken += 1
+	var top := Vector3(squad.cart_x, 2.9, squad.cart_z - 1.0)
+	match id:
+		"heat":
+			squad.bonus_heat *= 1.35
+		"reach":
+			squad.bonus_reach += 4.0
+		"width":
+			squad.bonus_width += 0.6
+		"people":
+			var gain := maxi(12, roundi(squad.count * 0.35))
+			squad.add(gain)
+			max_squad = maxi(max_squad, squad.count)
+			effects.text("+%d" % gain, top, Style.GOOD, 140)
+		"dread":
+			fear_bonus *= 0.7
+		"kindling":
+			light_bonus *= 2.0
+	sound.play("token")
 
 
 ## Толпа прошла мимо тёмного фонаря за рекордом — фонарь загорается.

@@ -50,6 +50,10 @@ var reach_level := 0
 ## Постоянные множители из лавки.
 var perm_heat := 1.0
 var perm_reach := 1.0
+## Дары короля в этом забеге: множитель жара, прибавка к длине и ширине луча.
+var bonus_heat := 1.0
+var bonus_reach := 0.0
+var bonus_width := 0.0
 var running := false
 ## Пределы толпы для текущего режима.
 var max_half_width := 1.6
@@ -176,6 +180,9 @@ func reset(start_count: int) -> void:
 	heat_level = 0
 	width_level = 0
 	reach_level = 0
+	bonus_heat = 1.0
+	bonus_reach = 0.0
+	bonus_width = 0.0
 	position.x = 0.0
 	cart_x = 0.0
 	_cart_vx = 0.0
@@ -333,19 +340,19 @@ func heat() -> float:
 	if count <= 0:
 		return 0.0
 	var crowd := pow(float(count) / float(balance.start_count), balance.beam_heat_exponent)
-	return balance.beam_heat * crowd * pow(balance.heat_step, heat_level) * perm_heat
+	return balance.beam_heat * crowd * pow(balance.heat_step, heat_level) * perm_heat * bonus_heat
 
 
 ## Длина луча от переднего края толпы, м.
 func reach() -> float:
 	var r := balance.beam_reach + balance.beam_reach_crowd * _crowd_root() + balance.reach_step * reach_level
-	return minf(r * perm_reach, balance.beam_reach_max)
+	return minf(r * perm_reach, balance.beam_reach_max) + bonus_reach
 
 
 ## Половина ширины луча в дальнем конце, м.
 func beam_half_width() -> float:
 	var w := balance.beam_width + balance.beam_width_crowd * _crowd_root() + balance.width_step * width_level
-	return minf(w, balance.beam_width_max)
+	return minf(w, balance.beam_width_max) + bonus_width
 
 
 ## Где линза фонаря в мире.

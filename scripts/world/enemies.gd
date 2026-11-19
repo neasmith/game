@@ -273,7 +273,7 @@ func process(delta: float, beam: Beam, beam_on: bool) -> void:
 			burn[j] = maxf(0.0, burn[j] - delta * 1.2)
 		var step := speed[j]
 		if lit:
-			step *= FEAR[k]
+			step *= FEAR[k] * (game.fear_bonus if k != Kind.CHARGER else 1.0)
 		var wiggle := 0.07
 		match k:
 			Kind.FAST:

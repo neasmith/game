@@ -21,6 +21,7 @@ Two endless modes, a shop between runs, no ads. "Lamplighters" is a working titl
 - **The beam is the weapon.** It lies on the road in front of the crowd: narrow at the cart, opening to its full width further out. Everything inside it burns at the same time. Heat fades towards the far end, like real light.
 - **Rats fear the light:** inside the beam they slow down (chargers don't care, the king barely does).
 - **The crowd powers the lantern.** Heat grows with the square root of the crowd, reach and width grow a little too. Upgrades add **Heat**, **Reach** and **Width**, and you can see them on the road: the beam gets longer, wider and whiter.
+- **After each Rat King you choose one of three gifts** for the rest of the run: Blazing lens (heat ×1.35), Long lens (+4 m), Wide lens (+0.6 m, road only), Reinforcements (+35% people), Dread light (rats in the beam 30% slower), Kindling (doors and chapels light twice as fast). A king who reaches the crowd takes at least half of it.
 - **Rats come in hordes**, hundreds at a time, packed so tight they climb over each other into heaps. Far away in the dark you only see a dark mass and its eyes.
 
 ## Modes
@@ -119,7 +120,7 @@ icon.png                  app icon (1024×1024)
 1. Install Godot 4.7.2 (standard, not .NET).
 2. Import `project.godot` and press Run (Cmd+B on Mac).
 3. On a computer: drag with the mouse or use the arrow keys; Esc pauses, Space starts.
-4. On iPhone: Project → Export → iOS → Export Project, open the Xcode project, Run.
+4. On iPhone: Project → Export → iOS → Export Project, open the Xcode project, Run. The launch screen is our own (dark background and the icon, set in `export_presets.cfg`); iOS caches launch screens, so delete the old app from the phone once to see it.
 
 ## Preparing a new model
 
