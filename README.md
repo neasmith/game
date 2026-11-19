@@ -151,6 +151,8 @@ Median life, 6 runs each (19.11.2026):
 | human | plays like smart, with a 0.3 s reaction, a slower finger and aim error | 40 / 379 / 423 s | 286 / 310 / 374 s |
 | smart | burns, grows, powers up, picks the best door; instant reactions | 335 / 423 / 445 s | 226 / 331 / 377 s |
 
+Later on 19.11 hordes became about 2.5 times bigger and each rat weaker. Shop 0, road: idle 44 s, human 275 s, smart 336 s; three lanes: idle 105 s, human 28 s, smart 375 s.
+
 Losses now build up over the last two minutes of a run instead of hitting a wall in one wave. Known weak spots: on the road a player who never moves still lives about three minutes (the beam lights the door in front of them), and in three lanes the `human` bot dies early at shop 0 because it chases chapels with a slow reaction (the `smart` bot, doing the same with instant reactions, lives over five minutes).
 
 `trace` prints a single run wave by wave: crowd, heat, reach, width, pressure, rats burned, people lost by rat kind, upgrades:

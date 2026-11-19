@@ -59,7 +59,7 @@ extends Resource
 @export var boss_every := 3
 
 @export_group("Крысы")
-@export var enemy_hp := 2.0
+@export var enemy_hp := 0.9
 ## Во сколько раз за волну растёт жизнь крыс.
 @export var enemy_hp_growth := 1.37
 @export var enemy_speed := 6.0
@@ -71,13 +71,13 @@ extends Resource
 @export var group_interval_min := 0.9
 @export var group_interval_step := 0.05
 ## Крыс в стае в первой волне, прибавка за волну и предел.
-@export var group_size := 3.0
-@export var group_size_growth := 1.8
-@export var group_size_max := 34
+@export var group_size := 8.0
+@export var group_size_growth := 2.6
+@export var group_size_max := 60
 ## Во сколько раз больше крыс в стае (на широкой дороге их нужно больше).
 @export var group_scale := 1.0
 ## Жизнь короля в жизнях обычной крысы той же волны (минимум).
-@export var boss_hp := 8.0
+@export var boss_hp := 18.0
 ## Жизнь короля не меньше, чем луч выжигает за столько секунд.
 @export var boss_heat_seconds := 2.8
 
@@ -88,13 +88,13 @@ extends Resource
 @export var gate_growth := 1.1
 ## Цена панели: сколько жизней обычной крысы этой волны надо выжечь
 ## из панели, чтобы поднять её от начального минуса до максимума.
-@export var gate_cost := 2.0
+@export var gate_cost := 4.4
 ## И не меньше, чем луч выжигает за столько секунд.
 @export var gate_seconds := 0.6
 
 @export_group("Ящики и улучшения")
 ## Жизнь ящика в жизнях обычной крысы этой волны.
-@export var crate_cost := 3.0
+@export var crate_cost := 6.6
 ## И не меньше, чем луч выжигает за столько секунд.
 @export var crate_seconds := 1.0
 ## Во сколько раз ящик дорожает за каждое уже взятое улучшение.
@@ -117,7 +117,7 @@ extends Resource
 ## Цена двери: сколько секунд полного луча нужно, чтобы осветить её до предела,
 ## и не меньше door_cost жизней крысы этой волны.
 @export var door_seconds := 2.2
-@export var door_cost := 8.0
+@export var door_cost := 17.6
 ## Самая узкая и самая широкая доля дороги у одной двери.
 @export var door_min_share := 0.12
 @export var door_max_share := 0.78
