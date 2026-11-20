@@ -32,8 +32,9 @@ The main mode is a **journey**: four districts, each ending with its own monster
 
 ### One road
 
-- Rats and rows of stained-glass doors come across the whole road.
-- A row has two or three doors side by side, with no gaps. **Each part of the crowd gets what its own door gives:** +N, ×2 (up to a cap), −N, ÷2 (up to a cap), or a lantern upgrade.
+- Rats and rows of stone gates come across the whole road.
+- A row has two or three gates side by side, with no gaps. **The gate the cart drives through counts for the whole crowd:** +N, −N, ÷2 (up to a cap) or a lantern upgrade. ×2 appears only in the first district; later it would only be a small capped bonus. After a boss comes a reward row of two good gates.
+- Gates keep their proportions: a wider gate is also taller.
 - **The beam passes through doors** and always helps: a lit good door gets wider and its number grows (up to +60%); a lit bad door gets narrower and weaker (down to 30%). Lighting a door costs beam time you are not spending on rats.
 - **Upgrade doors (Heat, Width, Reach) start locked.** Burn the lock off, then lead at least half the crowd through.
 - A row comes about every 12 seconds. After each Rat King the next row is a reward: ×2 and a big +N, no bad doors.

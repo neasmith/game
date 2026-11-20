@@ -4,13 +4,14 @@ extends Node3D
 ##
 ## Ряд — 2 или 3 двери поперёк всей дороги, без зазоров. Каждая дверь действует
 ## на ту часть толпы, которая через неё прошла:
-##   +N — часть приводит N × (доля толпы) новых людей;
-##   ×2 — эта часть удваивается, но прибавка не больше предела на двери;
-##   -N — часть теряет N × (доля толпы) людей;
-##   ÷2 — эта часть делится пополам, но потеря не больше предела на двери;
+##   Срабатывает дверь, через которую проехала повозка, — для всей толпы:
+##   +N — приводит N новых людей;
+##   ×2 — удваивает толпу (только в первой локации: дальше толпа большая,
+##        и ×2 с пределом превращался в мелкую прибавку);
+##   -N — забирает N людей;
+##   ÷2 — делит толпу пополам, но потеря не больше предела на двери;
 ##   улучшение луча (ЖАР, ШИРИНА, ДАЛЬНОСТЬ) — сначала заперта, её надо
-##        прожечь, как ящик. Открытая срабатывает, если через неё прошла хотя
-##        бы половина толпы.
+##        прожечь, как ящик.
 ##
 ## Луч фонаря проходит двери насквозь и всегда работает в пользу игрока:
 ## освещённая хорошая дверь расширяется (за счёт плохих) и растит своё число
@@ -150,8 +151,8 @@ func spawn_row(level: int, z := Geo.SPAWN_Z) -> void:
 			d.locked = true
 			d.lock_hp = balance.crate_hp_at(level, game.squad.upgrade_levels(), heat)
 			_show_lock(d)
-		if d.kind == Kind.MUL or d.kind == Kind.DIV:
-			var k := balance.door_mul_cap if d.kind == Kind.MUL else balance.door_mul_cap * 1.2
+		if d.kind == Kind.DIV:
+			var k := balance.door_mul_cap * 1.2
 			d.cap0 = maxi(4, roundi(add * k))
 			d.cap = d.cap0
 			d.note = Style.label3d(70, Style.GOOD if d.kind == Kind.MUL else Style.BAD)
@@ -239,9 +240,10 @@ func _compose(level: int) -> Array:
 	var roll := rng.randf()
 	var specs := []
 	if reward_next:
+		# Награда за босса: две хорошие двери, большая и поменьше.
 		reward_next = false
-		specs = [[Kind.MUL, 2], [Kind.ADD, roundi(add * 1.3)]]
-	elif level >= 2 and roll < balance.door_mul_chance:
+		specs = [[Kind.ADD, roundi(add * 2.5)], [Kind.ADD, roundi(add * 1.4)]]
+	elif level >= 1 and game.bosses == 0 and roll < balance.door_mul_chance:
 		specs = [[Kind.MUL, 2], [Kind.DIV, 2] if rng.randf() < 0.5 else [Kind.SUB, sub]]
 		if three:
 			specs.append([Kind.ADD, add])
@@ -301,8 +303,9 @@ func _layout(row: Row) -> void:
 		var center := x + w * 0.5
 		var pulse := 1.0 + 0.06 * d.pulse
 		d.panel.position.x = center
-		# Ворота шириной 1 растягиваются на ширину двери, высота — HEIGHT.
-		d.panel.scale = Vector3(maxf(w - 0.05, 0.05), HEIGHT / 1.08 * pulse, 1.6)
+		# Ворота растут целиком, без растяжения: высота растёт вместе с шириной.
+		var gate := maxf(w - 0.05, 0.05)
+		d.panel.scale = Vector3(gate, gate * pulse, gate)
 		d.label.position.x = center
 		var fit := clampf(w / 1.7, 0.45, 1.0)
 		d.label.scale = Vector3.ONE * fit * pulse

@@ -792,9 +792,18 @@ func on_door_hit(good: bool, share: float) -> void:
 
 
 ## Ряд дверей дошёл до толпы: каждая часть толпы получает то, через что прошла.
+## Ряд дверей пройден: срабатывает та дверь, через которую проехала повозка,
+## для всей толпы.
 func on_doors_crossed(row: Doors.Row) -> void:
 	var edges := doors.row_edges(row)
-	var fractions := squad.crowd_fractions(edges)
+	var fractions := PackedFloat32Array()
+	fractions.resize(row.doors.size())
+	var chosen := row.doors.size() - 1
+	for i in row.doors.size():
+		if squad.cart_x < edges[i * 2 + 1]:
+			chosen = i
+			break
+	fractions[chosen] = 1.0
 	var total := squad.count
 	var change := 0
 	var parts_used := 0
@@ -813,7 +822,7 @@ func on_doors_crossed(row: Doors.Row) -> void:
 				change += gain
 				effects.text("+%d" % gain, pos, Style.GOOD, 130)
 			Doors.Kind.MUL:
-				var gain := mini(part, d.cap)
+				var gain := part
 				change += gain
 				if gain > 0:
 					effects.text("+%d" % gain, pos, Style.GOOD, 150)
@@ -851,8 +860,6 @@ func on_doors_crossed(row: Doors.Row) -> void:
 		_vibrate(40)
 	if upgraded:
 		sound.play("token")
-	if _tutorial and parts_used > 1:
-		_tutorial_once("split", "The crowd split: each part gets what its door gives")
 
 
 # ---------- события от систем ----------
@@ -952,7 +959,7 @@ func _boss_defeated(pos: Vector3) -> void:
 	var subtitle := "Choose a gift"
 	if mode == Mode.ROAD:
 		doors.reward_next = true
-		subtitle += " · ×2 ahead"
+		subtitle += " · reinforcements ahead"
 	ui.banner(name.replace("THE ", "") + " BURNS!", subtitle, Style.GOLD, 1.2)
 	ui.flash(Style.GOLD, 0.45)
 	effects.burst(pos + Vector3(0.0, 1.0, 0.0), Style.GOLD, 60, 7.0, 0.16, 8.0, 1.1)
