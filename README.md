@@ -64,7 +64,8 @@ The walls are low, so the beam shines over them. Standing at a wall you can burn
 - **Doors are stone gates:** good doors have wooden leaves, bad ones a portcullis. The opening glows in the door's colour and stays see-through, so rats behind a gate stay visible.
 - **The cart** has a lit lantern in front, the driver's bench in the middle and a push bar at the back. The lamplighter is a rigged model playing a sitting loop. The cart rocks faster with a bigger crowd (only for the look; the road speed is the difficulty and does not change).
 - **Menu:** Hero, Cart and Shop screens, a gear for Settings (sound, vibration; more to come). The frozen Three lanes mode is a small button at the bottom.
-- **Night:** a dark moonlit town, fog, houses with lit windows, dead trees, graveyards. Most of the light comes from the lantern.
+- **Toon style:** thick black outlines and flat light in two or three steps, like a cartoon. Colours follow the "road" concept: purple-grey stones, teal-blue night, orange lamp light.
+- **Night town:** a cobbled road between low stone walls, street lamps standing on the walls, half-timbered houses with lit windows behind them, graveyards behind iron fences, dead trees. Far away the city with the cathedral and the moon is one painted picture; the fog fades the road into it.
 - **The beam lights the stones themselves:** the road, ground and wall shaders read the beam's shape from global shader parameters, so lit cobblestones look lit, not painted over. A spotlight lights the rats, doors and people in the beam.
 - **Lamps along the road are lit up to your record.** Past it they are dark, and your crowd lights each one as it walks by. Braziers and a fallen lantern mark where your best run ended.
 
@@ -91,12 +92,14 @@ The walls are low, so the beam shines over them. Standing at a wall you can burn
 - Particles (sparks, ash, flares) and scorch marks are scripted and drawn with `MultiMesh`.
 - Performance: with ~880 rats and 200 people the game logic takes about 2.5 ms per frame on a desktop CPU.
 - UI is built in code from temporary SVG art; it will be redrawn later.
+- Toon look (`toon.gd`): every lit shader gets a `light()` function with stepped light; Godot materials of rigged models switch to `DIFFUSE_TOON`. The outline is one full-screen quad that reads the depth buffer and draws a line where an object stands clearly in front of what is behind it; lines fade out with distance so a rat horde does not turn into a black mass. The Mobile renderer gives the depth buffer to shaders only without MSAA, so anti-aliasing is FXAA. Tonemapping is linear, so the painted textures keep their colours.
+- Scenery: road, ground and lane-wall textures scroll in the shaders; the walls along the road move on a looping belt; houses, fences, graves and trees are `MultiMesh`es on 40 m tiles that are rebuilt when they leave the screen.
 - Screenshots and lighting are checked in the real Mobile renderer (Vulkan, software rasterizer), not the compatibility renderer.
 
 ## Project structure
 
 ```
-scenes/main.tscn          main scene: night sky, fog, moonlight, camera
+scenes/main.tscn          main scene: night colours, fog, moonlight, camera
 data/balance.tres         balance numbers for three lanes, editable in the Inspector
 data/balance_road.tres    balance numbers for the one-road mode
 scripts/game.gd           modes, states, waves and hordes, events, candles, wiring between systems
@@ -111,15 +114,17 @@ scripts/world/beam.gd     the lantern beam: shape, heat, door charging, lighting
 scripts/world/enemies.gd  rats and the Rat King: hordes, fear of light, burning, rendering
 scripts/world/doors.gd    rows of stained-glass doors (one road)
 scripts/world/lanes.gd    chapels and upgrade chests (three lanes)
-scripts/world/scenery.gd  road, walls, lamps to the record, houses, trees, graves, skyline, moon
+scripts/world/scenery.gd  road, walls, lamps to the record, houses, graveyards, trees, the city backdrop
+scripts/world/toon.gd     toon light and the black outline
 scripts/world/effects.gd  sparks, ash, flares, scorch marks, floating text, camera shake
-scripts/world/mesh_kit.gd builds scenery props from primitives
+scripts/world/mesh_kit.gd builds small props (dead trees, lane posts) from primitives
 scripts/audio/sound.gd    sound effects and music with a muffled menu mix
 scripts/ui/game_ui.gd     menu, settings, hero and cart screens, shop, HUD, pause, results, hints, vignette
 tools/balance_bot.gd      headless balance bot
 tools/gen_audio.py        sound and music generator
 tools/models/             scripts that prepare models for the phone (incl. baking animations)
-assets/models/            the models (GLB) and the townsman's animation texture
+assets/models/            the models (GLB); env_* are the houses, lamp, wall, fence and graves
+assets/textures/          road, ground and wall textures, the city backdrop
 assets/                   fonts, SVG icons and interface art, generated sounds
 icon.png                  app icon (1024×1024)
 ```
@@ -150,6 +155,15 @@ godot --headless --path . -s tools/models/vat_res.gd -- out/townsman_vat.bin res
 For Meshy models that are already light, `slim.py in.glb out.glb 256 --height 1.0` keeps the geometry (and the skeleton, without `--height`), drops normal and roughness maps, shrinks the colour texture and puts the model on the ground.
 
 For models that are already light, `reduce.py in.glb out.glb 1600` simplifies and keeps the original UVs. Needs `trimesh`, `meshoptimizer`, `xatlas`, `scipy`, `Pillow`.
+
+Scenery props from Meshy (about 15k triangles each) go through both: `reduce.py` (it stops early where UV seams block it, which is fine), then `slim.py` with the real size in metres (people are 1 m tall):
+
+```
+python3 tools/models/reduce.py house_1.glb /tmp/h.glb 2600 0.06
+python3 tools/models/slim.py /tmp/h.glb assets/models/env_house_1.glb 1024 --height 4.8
+```
+
+Sizes used: house 4.8 and 4.6 m tall, lamp 2.4, fence 1.1, wall segment 1.6 long, graves 1.3 wide.
 
 ## Balance bot
 
@@ -193,5 +207,5 @@ python3 tools/gen_audio.py
 
 - **3D models:** generated for this project from our concept art, then reduced for phones. The rat and the small filler rats are free [Tripo](https://www.tripo3d.ai) models (CC BY 4.0); they are credited in Settings.
 - Code, interface art, sounds and music: made for this project.
-- App icon and concept art: generated for this project from our own prompts.
+- App icon, concept art, the road, ground and wall textures and the city backdrop: generated for this project from our own prompts.
 - Fonts: [Grenze Gotisch](https://fonts.google.com/specimen/Grenze+Gotisch) by the Grenze Gotisch Project Authors (titles) and [Alegreya Sans](https://fonts.google.com/specimen/Alegreya+Sans) by the Alegreya Sans Project Authors (text), both under the SIL Open Font License 1.1 (see `assets/fonts/FONTS-OFL.txt`).

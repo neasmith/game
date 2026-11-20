@@ -64,7 +64,7 @@ static func material() -> ShaderMaterial:
 	if _material == null:
 		_material = ShaderMaterial.new()
 		var shader := Shader.new()
-		shader.code = SHADER
+		shader.code = Toon.code(SHADER)
 		_material.shader = shader
 	return _material
 

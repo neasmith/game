@@ -201,6 +201,7 @@ func _build_cultist() -> void:
 	_cultist = (load(Models.BOSS_CULTIST) as PackedScene).instantiate()
 	_cultist.visible = false
 	add_child(_cultist)
+	Toon.scene(_cultist)
 	# Горит — поверх модели оранжевое свечение.
 	_cultist_burn = StandardMaterial3D.new()
 	_cultist_burn.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED

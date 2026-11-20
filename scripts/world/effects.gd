@@ -107,7 +107,7 @@ func setup(camera_ref: Camera3D) -> void:
 func _particle_material() -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = Shader.new()
-	mat.shader.code = """
+	mat.shader.code = Toon.code("""
 shader_type spatial;
 render_mode cull_back, shadows_disabled;
 void fragment() {
@@ -115,7 +115,7 @@ void fragment() {
 	ROUGHNESS = 0.95;
 	EMISSION = COLOR.rgb * COLOR.a * 3.2;
 }
-"""
+""")
 	return mat
 
 

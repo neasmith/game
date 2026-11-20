@@ -191,6 +191,7 @@ func setup(game_ref, balance_ref: Balance) -> void:
 	_hero = (load(Models.HERO) as PackedScene).instantiate()
 	_hero.top_level = true
 	add_child(_hero)
+	Toon.scene(_hero)
 	for node in _hero.find_children("*", "MeshInstance3D", true, false):
 		(node as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for node in _hero.find_children("*", "AnimationPlayer", true, false):

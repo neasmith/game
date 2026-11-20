@@ -92,7 +92,7 @@ func setup(game_ref, balance_ref: Balance) -> void:
 		_gate_meshes.append(model["mesh"])
 		_gate_textures.append(model.get("texture"))
 	_gate_shader = Shader.new()
-	_gate_shader.code = Models.GATE_SHADER
+	_gate_shader.code = Toon.code(Models.GATE_SHADER)
 
 
 func reset() -> void:

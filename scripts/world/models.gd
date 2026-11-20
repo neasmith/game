@@ -311,7 +311,7 @@ static func load_model(path: String) -> Dictionary:
 static func shader_material(code: String, texture: Texture2D) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	var shader := Shader.new()
-	shader.code = code
+	shader.code = Toon.code(code)
 	mat.shader = shader
 	if texture != null:
 		mat.set_shader_parameter("albedo_tex", texture)

@@ -174,6 +174,7 @@ func _ready() -> void:
 	effects = Effects.new()
 	add_child(effects)
 	effects.setup(camera)
+	Toon.add_outline(camera)
 	_build_record_marker()
 
 	sound = Sound.new()

@@ -85,6 +85,7 @@ static func material(color: Color, roughness := 0.65) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
 	mat.roughness = roughness
+	Toon.material(mat)
 	return mat
 
 
@@ -93,6 +94,7 @@ static func instance_color_material(roughness := 0.5) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
 	mat.roughness = roughness
+	Toon.material(mat)
 	return mat
 
 
