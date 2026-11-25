@@ -16,7 +16,11 @@ extends Node3D
 ##   босс в конце каждой локации — четыре разных (boss_type):
 ##     король — огромный и живучий, пока его жгут, стаи обходят с боков;
 ##     матка — медленная, рожает быстрых, пока жива: её надо сжечь поскорее;
-##     землекоп — уходит под мостовую и выныривает в другом месте, ближе;
+##     таран (Gravebreaker) — надгробие на голове держит луч (жжёт слабее);
+##       встав в паре десятков метров, он выбирает полосу, где сейчас повозка,
+##       полоса загорается красным, и через мгновение он мчится по ней до самой
+##       толпы. Кто остался в полосе — погиб; если толпа ушла в сторону, таран
+##       оглушён и горит вдвое сильнее. Потом отходит и всё повторяется;
 ##     культист — рядом с ним (AURA_R) луч жжёт слабее и крысы не боятся света;
 ##   прыгун — крадётся и вдруг прыгает вперёд;
 ##   таран — идёт медленно, а вблизи разгоняется и не боится света;
@@ -61,14 +65,24 @@ const BROOD_INTERVAL := 2.4
 const BROOD_STOP_Z := -12.0
 ## Боссы по локациям: размер, окраска, доля жизни.
 const BOSS_SCALE := [4.4, 3.8, 3.6, 3.0]
-const BOSS_TINT := [Color(1.0, 1.0, 1.0), Color(1.15, 1.05, 0.95), Color(0.95, 0.7, 0.48), Color(0.4, 0.3, 0.5)]
+const BOSS_TINT := [Color(1.0, 1.0, 1.0), Color(1.15, 1.05, 0.95), Color(0.72, 0.72, 0.8), Color(0.4, 0.3, 0.5)]
 const BOSS_HP := [1.0, 0.7, 0.9, 1.0]
 ## Матка рожает быстрых раз в столько секунд.
 const MOTHER_INTERVAL := 1.3
-## Землекоп: столько идёт по земле, столько под землёй (и там бежит быстрее).
-const DIG_WALK := 2.6
-const DIG_UNDER := 1.5
-const DIG_BOOST := 2.6
+## Таран: где он встаёт и целится, сколько целится, скорость рывка, где
+## останавливается (перед повозкой), сколько оглушён, во сколько раз жарче
+## его жжёт оглушённого и во сколько слабее — пока надгробие поднято.
+enum Ram { WALK, AIM, CHARGE, STUN, BACK }
+const RAM_REST_Z := -19.0
+const RAM_AIM := 1.15
+const RAM_SPEED := 22.0
+const RAM_STOP_Z := -2.0
+const RAM_STUN := 2.6
+const RAM_STUN_HEAT := 2.0
+const RAM_ARMOR := 0.6
+const RAM_BACK_SPEED := 7.0
+## Половина ширины полосы рывка, м.
+const RAM_HALF := 1.1
 ## Аура культиста: радиус, во сколько раз слабее луч внутри.
 const AURA_R := 4.0
 const AURA_HEAT := 0.4
@@ -82,6 +96,18 @@ const PILE_ROWS := 96
 const PILE_LAYERS := 4
 ## Какие виды тащат за собой крыс-массовку (мелкие, стайные).
 const WITH_FILLERS := [true, true, false, false, true, false, false]
+## Дары. Догорание: столько секунд крыса горит после луча, с такой долей жара.
+const AFTERBURN_TIME := 2.0
+const AFTERBURN_SHARE := 0.5
+## Пожар: сгоревшая крыса поджигает соседей в таком радиусе на столько секунд.
+const WILDFIRE_R := 1.0
+const WILDFIRE_TIME := 1.2
+## Стена факелов: ближе этого к толпе крысы горят с такой долей жара.
+const TORCH_Z := -3.5
+const TORCH_SHARE := 0.8
+## Сетка для поиска соседей (пожар): клетка 1 м.
+const GRID_COLS := 10
+const GRID_ROWS := 110
 
 var game  # Game
 var balance: Balance
@@ -101,10 +127,19 @@ var timer := PackedFloat32Array()
 var dead := PackedByteArray()
 ## Высота, на которую крыса забралась на других (плавно догоняет нужную).
 var lift := PackedFloat32Array()
-## Номер босса в массивах или -1, какой он (см. BOSS_SCALE) и под землёй ли.
+## Номер босса в массивах или -1 и какой он (см. BOSS_SCALE).
 var boss := -1
 var boss_type := 0
-var boss_under := false
+## Таран: что делает, по какой полосе бежит, сколько уже в этом состоянии.
+var ram_state: int = Ram.WALK
+var ram_lane := 0.0
+var ram_time := 0.0
+## Дары, которые меняют горение (включает игра).
+var afterburn := false
+var wildfire := false
+var torches := false
+## Сколько ещё секунд крыса догорает вне луча.
+var fire_left := PackedFloat32Array()
 ## Сколько жизни крыс появилось с начала забега (для бота и статистики).
 var spawned_hp := 0.0
 ## Сколько крыс сейчас горит в луче.
@@ -133,6 +168,11 @@ var _king_buf := PackedFloat32Array()
 var _cultist: Node3D
 var _cultist_burn: StandardMaterial3D
 var _aura: MeshInstance3D
+## Красная полоса, по которой побежит таран.
+var _ram_strip: MeshInstance3D
+var _ram_mat: StandardMaterial3D
+var _grid_head := PackedInt32Array()
+var _grid_next := PackedInt32Array()
 
 
 func setup(game_ref, balance_ref: Balance) -> void:
@@ -151,6 +191,9 @@ func setup(game_ref, balance_ref: Balance) -> void:
 	timer.resize(CAPACITY)
 	dead.resize(CAPACITY)
 	lift.resize(CAPACITY)
+	fire_left.resize(CAPACITY)
+	_grid_head.resize(GRID_COLS * GRID_ROWS)
+	_grid_next.resize(CAPACITY)
 	_cells.resize(PILE_COLS * PILE_ROWS)
 	_fill_buf.resize(CAPACITY * STRIDE)
 	_fill_eye_buf.resize(CAPACITY * STRIDE)
@@ -227,6 +270,21 @@ func _build_cultist() -> void:
 	_aura.visible = false
 	add_child(_aura)
 
+	var strip := PlaneMesh.new()
+	strip.size = Vector2(1.0, 1.0)
+	_ram_mat = StandardMaterial3D.new()
+	_ram_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_ram_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_ram_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_ram_mat.no_depth_test = false
+	_ram_mat.albedo_color = Color(1.0, 0.12, 0.06, 0.0)
+	strip.material = _ram_mat
+	_ram_strip = MeshInstance3D.new()
+	_ram_strip.mesh = strip
+	_ram_strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_ram_strip.visible = false
+	add_child(_ram_strip)
+
 
 func _make_multimesh(mesh: Mesh) -> MultiMesh:
 	var multimesh := MultiMesh.new()
@@ -246,7 +304,11 @@ func _make_multimesh(mesh: Mesh) -> MultiMesh:
 func reset() -> void:
 	n = 0
 	boss = -1
-	boss_under = false
+	ram_state = Ram.WALK
+	afterburn = false
+	wildfire = false
+	torches = false
+	_ram_strip.visible = false
 	_cultist.visible = false
 	_aura.visible = false
 	_king.visible_instance_count = 0
@@ -284,17 +346,19 @@ func spawn(k: int, x: float, z: float, level: int, hp_scale := 1.0, min_hp := 0.
 	life = maxf(life, min_hp)
 	hp[i] = life
 	max_hp[i] = life
-	speed[i] = balance.enemy_speed_at(level) * SPEED_MULT[k] * game.rng.randf_range(0.94, 1.06)
+	speed[i] = balance.enemy_speed_at(level) * SPEED_MULT[k] * game.enemy_speed_mult * game.rng.randf_range(0.94, 1.06)
 	phase[i] = game.rng.randf() * TAU
 	burn[i] = 0.0
 	flash[i] = 0.0
 	timer[i] = 1.2
 	dead[i] = 0
 	lift[i] = 0.0
+	fire_left[i] = 0.0
 	if k == Kind.BOSS:
 		boss = i
-		boss_under = false
-		timer[i] = MOTHER_INTERVAL if boss_type == 1 else DIG_WALK
+		timer[i] = MOTHER_INTERVAL
+		ram_state = Ram.WALK
+		ram_time = 0.0
 	else:
 		spawned_hp += life
 	return i
@@ -312,8 +376,11 @@ func _kill(j: int, split: bool) -> void:
 	dead[j] = 1
 	var k := kind[j]
 	var pos := Vector3(px[j], 0.0, pz[j])
+	if wildfire:
+		_spread_fire(pos.x, pos.z, SCALE[k])
 	if j == boss:
 		boss = -1
+		_ram_strip.visible = false
 	game.on_enemy_killed(k, pos, SCALE[k], ASH_COLORS[k])
 	if not split:
 		return
@@ -336,25 +403,43 @@ func process(delta: float, beam: Beam, beam_on: bool) -> void:
 	var aura := boss >= 0 and boss_type == 3
 	var ax := px[boss] if aura else 0.0
 	var az := pz[boss] if aura else 0.0
+	if wildfire:
+		_build_grid()
+	# Догорание и факелы жгут от силы толпы, даже когда луч не на крысе.
+	var base_heat: float = beam.heat * game.flash_heat() if beam_on else 0.0
 	for j in total:
 		if dead[j]:
 			continue
 		var k := kind[j]
 		var r: float = SCALE[k] * 0.5
-		var lit := beam_on and beam.covers(px[j], pz[j], r) and not (j == boss and boss_under)
+		var lit := beam_on and beam.covers(px[j], pz[j], r)
 		var shielded := aura and j != boss and (px[j] - ax) * (px[j] - ax) + (pz[j] - az) * (pz[j] - az) < AURA_R * AURA_R
+		var dps := 0.0
 		if lit:
 			burning += 1
-			hp[j] -= beam.heat_at(pz[j]) * delta * (AURA_HEAT if shielded else 1.0) * game.flash_heat()
+			dps = beam.heat_at(pz[j]) * (AURA_HEAT if shielded else 1.0) * game.flash_heat()
+			if j == boss and boss_type == 2:
+				dps *= _ram_heat()
+			if afterburn:
+				fire_left[j] = AFTERBURN_TIME
 			burn[j] = minf(1.0, burn[j] + delta * 4.0)
-			if hp[j] <= 0.0:
-				_kill(j, true)
-				continue
 			if embers > 0 and game.rng.randf() < delta * 2.5:
 				embers -= 1
 				game.effects.ember(Vector3(px[j], r * 0.6, pz[j]), r)
 		else:
 			burn[j] = maxf(0.0, burn[j] - delta * 1.2)
+		if not lit and fire_left[j] > 0.0:
+			fire_left[j] -= delta
+			dps += base_heat * AFTERBURN_SHARE
+			burn[j] = maxf(burn[j], 0.6)
+		if torches and pz[j] > TORCH_Z:
+			dps += base_heat * TORCH_SHARE
+			burn[j] = maxf(burn[j], 0.8)
+		if dps > 0.0:
+			hp[j] -= dps * delta
+			if hp[j] <= 0.0:
+				_kill(j, true)
+				continue
 		var step := speed[j]
 		if lit and not shielded:
 			step *= FEAR[k] * (game.fear_bonus if k != Kind.CHARGER else 1.0)
@@ -379,6 +464,8 @@ func process(delta: float, beam: Beam, beam_on: bool) -> void:
 		var half_w: float = SCALE[k] * 0.25
 		px[j] = clampf(base_x[j] + wiggle * sin(phase[j] + _time * (3.4 if k == Kind.FAST else 5.0)), -field + half_w, field - half_w)
 		pz[j] += step * delta
+		if j == boss and boss_type == 2:
+			_ram_arrive(j)
 		if flash[j] > 0.0:
 			flash[j] = maxf(0.0, flash[j] - delta)
 		if pz[j] + r * 0.6 >= Squad.BREACH_Z:
@@ -387,10 +474,11 @@ func process(delta: float, beam: Beam, beam_on: bool) -> void:
 			if j == boss:
 				boss = -1
 			game.on_breach(k, hp[j], Vector3(px[j], 0.0, pz[j]), SCALE[k], ASH_COLORS[k])
+	_render_ram()
 
 
 ## Поведение босса своего вида; возвращает множитель скорости.
-func _boss_step(j: int, delta: float, field: float) -> float:
+func _boss_step(j: int, delta: float, _field: float) -> float:
 	match boss_type:
 		1:
 			timer[j] -= delta
@@ -400,17 +488,121 @@ func _boss_step(j: int, delta: float, field: float) -> float:
 					spawn(Kind.FAST, px[j] + side * 1.1, pz[j] + 1.2, game.level, 0.5)
 			return 0.75
 		2:
-			timer[j] -= delta
-			if timer[j] <= 0.0:
-				boss_under = not boss_under
-				timer[j] = DIG_UNDER if boss_under else DIG_WALK
-				if boss_under:
-					# Выныривает сбоку дороги, ближе к толпе.
-					var side := -1.0 if game.rng.randf() < 0.5 else 1.0
-					base_x[j] = side * game.rng.randf_range(0.4, 1.0) * (field - 1.0)
-				game.on_boss_dig(Vector3(px[j], 0.0, pz[j]), boss_under)
-			return DIG_BOOST if boss_under else 1.0
+			return _ram_step(j, delta)
 	return 1.0
+
+
+## Таран: идёт, целится в полосу повозки, мчится по ней, оглушён или отходит.
+func _ram_step(j: int, delta: float) -> float:
+	ram_time += delta
+	match ram_state:
+		Ram.WALK:
+			if pz[j] >= RAM_REST_Z:
+				_ram_aim()
+			return 2.0
+		Ram.AIM:
+			# Быстро встаёт на свою полосу и стоит, пока полоса горит.
+			base_x[j] = move_toward(base_x[j], ram_lane, delta * 9.0)
+			if ram_time >= RAM_AIM:
+				ram_state = Ram.CHARGE
+				ram_time = 0.0
+				game.on_ram_charge(Vector3(px[j], 0.0, pz[j]))
+			return 0.0
+		Ram.CHARGE:
+			return RAM_SPEED / maxf(speed[j], 0.1)
+		Ram.STUN:
+			if ram_time >= RAM_STUN:
+				ram_state = Ram.BACK
+				ram_time = 0.0
+			return 0.0
+		Ram.BACK:
+			if pz[j] <= RAM_REST_Z:
+				pz[j] = RAM_REST_Z
+				_ram_aim()
+				return 0.0
+			return -RAM_BACK_SPEED / maxf(speed[j], 0.1)
+	return 1.0
+
+
+func _ram_aim() -> void:
+	ram_state = Ram.AIM
+	ram_time = 0.0
+	var limit := Geo.field_half - RAM_HALF
+	ram_lane = clampf(game.squad.cart_x, -limit, limit)
+	game.on_ram_aim(ram_lane)
+
+
+## Рывок кончается перед повозкой: кто остался в полосе — погиб; промах — оглушён.
+func _ram_arrive(j: int) -> void:
+	if ram_state != Ram.CHARGE or pz[j] < RAM_STOP_Z:
+		return
+	pz[j] = RAM_STOP_Z
+	ram_time = 0.0
+	var hit: bool = game.on_ram_hit(ram_lane, RAM_HALF, Vector3(px[j], 0.0, pz[j]))
+	ram_state = Ram.BACK if hit else Ram.STUN
+	if not hit:
+		flash[j] = 0.4
+
+
+## Во сколько раз луч жжёт тарана сейчас.
+func _ram_heat() -> float:
+	match ram_state:
+		Ram.STUN:
+			return RAM_STUN_HEAT
+		Ram.CHARGE, Ram.BACK:
+			return 1.0
+	return RAM_ARMOR
+
+
+## Красная полоса от тарана до повозки, пока он целится и мчится.
+func _render_ram() -> void:
+	var on := boss >= 0 and boss_type == 2 and (ram_state == Ram.AIM or ram_state == Ram.CHARGE)
+	_ram_strip.visible = on
+	if not on:
+		return
+	var from := pz[boss]
+	var length := maxf(RAM_STOP_Z - from, 0.5)
+	_ram_strip.transform = Transform3D(Basis.from_scale(Vector3(RAM_HALF * 2.0, 1.0, length)), Vector3(ram_lane, 0.04, from + length * 0.5))
+	var pulse := 0.35 + 0.3 * absf(sin(_time * 14.0)) if ram_state == Ram.AIM else 0.75
+	_ram_mat.albedo_color.a = pulse
+
+
+## Сетка соседей для пожара: в каждой клетке 1 м — список крыс.
+func _build_grid() -> void:
+	_grid_head.fill(-1)
+	for j in n:
+		if dead[j]:
+			continue
+		var c := _grid_cell(px[j], pz[j])
+		_grid_next[j] = _grid_head[c]
+		_grid_head[c] = j
+
+
+func _grid_cell(x: float, z: float) -> int:
+	var cx := clampi(int(x + GRID_COLS * 0.5), 0, GRID_COLS - 1)
+	var cz := clampi(int(-z), 0, GRID_ROWS - 1)
+	return cz * GRID_COLS + cx
+
+
+## Сгоревшая крыса поджигает соседей: огонь бежит по стае.
+func _spread_fire(x: float, z: float, size: float) -> void:
+	var radius := WILDFIRE_R + size * 0.25
+	var cx := clampi(int(x + GRID_COLS * 0.5), 0, GRID_COLS - 1)
+	var cz := clampi(int(-z), 0, GRID_ROWS - 1)
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			var gx := cx + dx
+			var gz := cz + dz
+			if gx < 0 or gx >= GRID_COLS or gz < 0 or gz >= GRID_ROWS:
+				continue
+			var q := _grid_head[gz * GRID_COLS + gx]
+			while q >= 0:
+				if dead[q] == 0:
+					var ddx := px[q] - x
+					var ddz := pz[q] - z
+					if ddx * ddx + ddz * ddz < radius * radius:
+						fire_left[q] = maxf(fire_left[q], WILDFIRE_TIME)
+				q = _grid_next[q]
 
 
 ## Убирает погибших из массивов. Вызывается после движения.
@@ -441,6 +633,7 @@ func _move(from: int, to: int) -> void:
 	timer[to] = timer[from]
 	dead[to] = dead[from]
 	lift[to] = lift[from]
+	fire_left[to] = fire_left[from]
 
 
 # ---------- отрисовка ----------
@@ -457,7 +650,7 @@ func render(delta := 1.0 / 60.0) -> void:
 		var k := kind[j]
 		var size: float = SCALE[k]
 		if k == Kind.BOSS:
-			if boss_type == 3 or boss_under:
+			if boss_type == 3:
 				continue
 			size = BOSS_SCALE[boss_type]
 		# Куча: каждая следующая крыса в клетке лезет на предыдущих.
@@ -499,6 +692,17 @@ func render(delta := 1.0 / 60.0) -> void:
 				run = 0.5
 			Kind.BOSS:
 				run = 0.45
+				if boss_type == 2:
+					match ram_state:
+						Ram.CHARGE:
+							run = 2.2
+							sy *= 0.85
+						Ram.AIM:
+							# Роет землю перед рывком.
+							run = 1.4
+						Ram.STUN:
+							run = 0.0
+							yaw = 0.25 * sin(_time * 9.0)
 		var c := cos(yaw)
 		var s := sin(yaw)
 		var b := shown * STRIDE

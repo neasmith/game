@@ -74,6 +74,8 @@ var perm_reach := 1.0
 var bonus_heat := 1.0
 var bonus_reach := 0.0
 var bonus_width := 0.0
+## Прибавка к степени, с которой жар растёт от толпы (дар «Crowd of fire»).
+var bonus_exponent := 0.0
 ## Линза и герой: множители жара, длины и ширины луча.
 var lens_heat := 1.0
 var lens_reach := 1.0
@@ -245,6 +247,7 @@ func reset(start_count: int) -> void:
 	bonus_heat = 1.0
 	bonus_reach = 0.0
 	bonus_width = 0.0
+	bonus_exponent = 0.0
 	position.x = 0.0
 	cart_x = 0.0
 	_cart_vx = 0.0
@@ -295,6 +298,18 @@ func set_count(value: int, instant := false) -> void:
 
 func add(amount: int) -> void:
 	set_count(count + amount)
+
+
+## Сколько людей стоит в полосе |x - lane| < half в передней части толпы
+## (каждый нарисованный человек считается за count / нарисованных).
+func count_in_lane(lane: float, half: float, depth := 2.6) -> int:
+	if _n <= 0:
+		return 0
+	var inside := 0
+	for i in _n:
+		if absf(_px[i] - lane) < half and _pz[i] < FRONT_Z + depth:
+			inside += 1
+	return roundi(float(inside) * count / _n)
 
 
 func set_label_visible(on: bool) -> void:
@@ -405,7 +420,7 @@ func _crowd_root() -> float:
 func heat() -> float:
 	if count <= 0:
 		return 0.0
-	var crowd := pow(float(count) / float(balance.start_count), balance.beam_heat_exponent)
+	var crowd := pow(float(count) / float(balance.start_count), balance.beam_heat_exponent + bonus_exponent)
 	return balance.beam_heat * crowd * pow(balance.heat_step, heat_level) * perm_heat * bonus_heat * lens_heat
 
 

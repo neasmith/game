@@ -17,8 +17,8 @@ extends Resource
 ## Сколько жизни крысы «стоит» один человек. Дошедшая крыса забирает
 ## столько людей, сколько раз это число помещается в её остаток жизни (не меньше одного).
 @export var soldier_value := 4.0
-## Во сколько раз за волну растёт «цена» человека.
-@export var soldier_value_growth := 1.3
+## Во сколько раз за волну растёт «цена» человека (после hp_knee — линейно).
+@export var soldier_value_growth := 1.22
 ## Самая большая половина ширины толпы, м. Шире толпа не расходится,
 ## а вытягивается назад.
 @export var crowd_half_width := 1.6
@@ -60,8 +60,19 @@ extends Resource
 
 @export_group("Крысы")
 @export var enemy_hp := 0.65
-## Во сколько раз за волну растёт жизнь крыс.
-@export var enemy_hp_growth := 1.42
+## Во сколько раз за волну растёт жизнь крыс — до волны hp_knee (первая ночь).
+@export var enemy_hp_growth := 1.33
+## Дальше (вторая ночь и позже) жизнь растёт медленнее — hp_late_growth за
+## волну: проигрыш приходит постепенно, от ошибок, а не стеной. Остальную
+## сложность дают узоры стай, вторые стаи сразу и проклятия ночей.
+@export var hp_knee := 11
+@export var hp_late_growth := 1.15
+## «Цена» человека после hp_knee растёт медленнее жизни крыс: поздние прорывы
+## забирают больше людей.
+@export var soldier_late_growth := 1.07
+## Числа на дверях после hp_knee растут на эту долю за волну (не во сколько-то
+## раз — иначе толпа растёт быстрее крыс).
+@export var door_late_growth := 0.04
 @export var enemy_speed := 6.0
 ## На сколько за волну растёт скорость крыс (0.04 = +4%) и её предел.
 @export var enemy_speed_growth := 0.04
@@ -145,11 +156,18 @@ extends Resource
 
 
 func enemy_hp_at(level: int) -> float:
-	return enemy_hp * pow(enemy_hp_growth, level)
+	return enemy_hp * _curve(enemy_hp_growth, hp_late_growth, level)
+
+
+## Рост по волнам: до hp_knee — в growth раз за волну, дальше — в late раз.
+func _curve(growth: float, late: float, level: int) -> float:
+	if level <= hp_knee:
+		return pow(growth, level)
+	return pow(growth, hp_knee) * pow(late, level - hp_knee)
 
 
 func soldier_value_at(level: int) -> float:
-	return soldier_value * pow(soldier_value_growth, level)
+	return soldier_value * _curve(soldier_value_growth, soldier_late_growth, level)
 
 
 func gate_max_at(level: int) -> float:
@@ -167,7 +185,9 @@ func crate_hp_at(level: int, upgrades_owned: int, heat: float) -> float:
 
 
 func door_add_at(level: int) -> float:
-	return door_add * pow(door_add_growth, level)
+	if level <= hp_knee:
+		return door_add * pow(door_add_growth, level)
+	return door_add * pow(door_add_growth, hp_knee) * (1.0 + door_late_growth * (level - hp_knee))
 
 
 ## Сколько «урона» надо вложить в дверь, чтобы осветить её до предела.

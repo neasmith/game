@@ -82,6 +82,8 @@ var lane := Geo.LANE_CENTER
 var clip_lo := -100.0
 var clip_hi := 100.0
 ## Уровень жара от 0 до 1 — для цвета и яркости.
+## Жар в дальнем конце луча (доля): FAR_HEAT или больше с даром.
+var far_heat := FAR_HEAT
 var glow := 0.0
 ## «Вспышка» героя: луч на всю ширину дороги от самой повозки, без ослабления.
 var flashing := false
@@ -192,10 +194,11 @@ func covers(x: float, z: float, r: float) -> bool:
 	return true
 
 
-## Жар на глубине z: у толпы полный, к концу луча слабеет до FAR_HEAT.
+## Жар на глубине z: у толпы полный, к концу луча слабеет до far_heat
+## (дар «Searing reach» делает его полным до конца).
 func heat_at(z: float) -> float:
 	var d := clampf(start_z - z, 0.0, reach)
-	return heat * lerpf(1.0, 1.0 if flashing else FAR_HEAT, d / maxf(reach, 0.01))
+	return heat * lerpf(1.0, 1.0 if flashing else far_heat, d / maxf(reach, 0.01))
 
 
 ## Какая доля луча на глубине z падает на отрезок [lo, hi] (для дверей и панелей).

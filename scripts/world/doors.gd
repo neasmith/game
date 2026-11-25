@@ -233,7 +233,8 @@ func _update_text(d: Door) -> void:
 func _compose(level: int) -> Array:
 	var rng: RandomNumberGenerator = game.rng
 	var base := balance.door_add_at(level)
-	var add := maxi(3, roundi(base * rng.randf_range(0.85, 1.2)))
+	# Дар «Bold doors» делает хорошие двери щедрее.
+	var add := maxi(3, roundi(base * game.door_bonus * rng.randf_range(0.85, 1.2)))
 	var sub := maxi(3, roundi(base * rng.randf_range(0.9, 1.35)))
 	var three := level >= 1 and rng.randf() < balance.door_three_chance
 	var upgrades := _available_upgrades()

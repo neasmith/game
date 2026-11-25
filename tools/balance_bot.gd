@@ -70,6 +70,8 @@ func _init() -> void:
 				peak = maxi(peak, game.squad.count)
 				if first_loss < 0.0 and game.lost > 0:
 					first_loss = game.elapsed
+			if OS.get_environment("BOT_CAUSES") != "":
+				print("  run %d: wave %d, phase %d, boss type %d, losses %s" % [r, game.level + 1, game.phase, game.enemies.boss_type, str(game.lost_by_kind)])
 			times.append(game.elapsed)
 			waves.append(game.level + 1)
 			bosses.append(game.bosses)
@@ -123,6 +125,13 @@ func _reset_human(seed_value: int) -> void:
 
 func _steer(g: Game, strategy: String) -> void:
 	var target := 0.0
+	# Таран целится: уводим толпу из красной полосы (человек — с запозданием).
+	var dodge := _ram_dodge(g, HUMAN_REACTION if strategy == "human" else 0.15)
+	if dodge != INF:
+		var speed := HUMAN_FINGER_SPEED if strategy == "human" else FINGER_SPEED
+		g.squad.position.x = move_toward(g.squad.position.x, dodge, speed * DT)
+		g.squad.clamp_position()
+		return
 	if strategy == "human":
 		_human_timer -= DT
 		if _human_timer <= 0.0:
@@ -143,6 +152,19 @@ func _steer(g: Game, strategy: String) -> void:
 			target = _plan(g, 0.7)
 	g.squad.position.x = move_toward(g.squad.position.x, target, FINGER_SPEED * DT)
 	g.squad.clamp_position()
+
+
+## Куда уйти от рывка тарана, или INF, если он сейчас не грозит.
+func _ram_dodge(g: Game, reaction: float) -> float:
+	var e := g.enemies
+	if e.boss < 0 or e.boss_type != 2:
+		return INF
+	if e.ram_state == Enemies.Ram.AIM and e.ram_time < reaction:
+		return INF
+	if e.ram_state != Enemies.Ram.AIM and e.ram_state != Enemies.Ram.CHARGE:
+		return INF
+	var limit := Geo.ROAD_HALF
+	return -limit if e.ram_lane > 0.0 else limit
 
 
 func _plan(g: Game, lookahead: float) -> float:

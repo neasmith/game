@@ -981,7 +981,7 @@ func _build_boons() -> Control:
 
 ## boons: [[id, название, описание], ...]; locations — названия локаций пути,
 ## done — сколько пройдено, journey — показывать ли путь.
-func show_boons(boons: Array, locations: Array = [], done := 0, journey := false) -> void:
+func show_boons(boons: Array, locations: Array = [], done := 0, journey := false, title := "") -> void:
 	for child in _boon_map.get_children():
 		child.queue_free()
 	_boon_map.visible = journey
@@ -996,6 +996,8 @@ func show_boons(boons: Array, locations: Array = [], done := 0, journey := false
 		_boon_title.text = "%s IS LIT" % str(locations[mini(done - 1, locations.size() - 1)]).to_upper()
 	else:
 		_boon_title.text = "CHOOSE A GIFT"
+	if title != "":
+		_boon_title.text = title
 	for i in _boon_buttons.size():
 		var button := _boon_buttons[i]
 		button.visible = i < boons.size()
@@ -1147,13 +1149,15 @@ func show_game_over(data: Dictionary) -> void:
 	set_boss(false)
 	var record: bool = data.record
 	var beacon: bool = data.get("beacon", false)
-	_over_title.text = "NEW RECORD!" if record else ("BEACON LIT!" if beacon else "THE LIGHT IS OUT")
+	var beacons: int = data.get("beacons", 1 if beacon else 0)
+	var lit_text := "BEACON LIT!" if beacons == 1 else "%d BEACONS LIT!" % beacons
+	_over_title.text = "NEW RECORD!" if record else (lit_text if beacons > 0 else "THE LIGHT IS OUT")
 	_over_title.label_settings.font_color = Style.GOLD if record or beacon else Style.BAD
 	_over_distance.text = "%d m" % data.distance
 	_over_best.text = "" if record else "Best: %d m" % data.best
 	_over_coins.text = "+%d" % data.coins
 	_over_stats[0].text = "Rats: %d" % data.kills
-	_over_stats[1].text = "Bosses: %d" % data.bosses
+	_over_stats[1].text = "Bosses: %d" % data.bosses if beacons == 0 else "Bosses: %d · Night %d" % [data.bosses, beacons + 1]
 	_over_stats[2].text = "Crowd up to %d" % data.max_squad
 	_over_stats[3].text = "Upgrades: %d" % data.upgrades
 	over_menu.visible = true
