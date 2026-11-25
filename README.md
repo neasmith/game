@@ -59,6 +59,7 @@ The walls are low, so the beam shines over them. Standing at a wall you can burn
 - **Difficulty comes from patterns, not just health.** In the first night rats get 33% tougher per wave; after it only 15%. Instead, a second pack more and more often follows from the other side of the road, and night curses pile up. Losing should come from mistakes, not from a wall.
 - Hordes grow every wave; rats get 4% faster per wave (up to a cap). Lines start narrow and widen with the waves. Special rats stay few: each is dangerous on its own.
 - A rat that gets through takes people by the health it has left (at least one).
+- **Swarm ×4 (experiment, Settings).** Normal, fast and jumping rats come four at a time instead of one, at 0.6 of the size, from the next run. Each keeps full health (the beam burns everyone on a spot at once, so a spot clears just as fast) and takes only a quarter of a person when it gets through. Up to 5,600 rats on screen; in this mode rats use a 300-triangle model. The bot finds it about as hard as normal play.
 
 ## The look
 
@@ -66,7 +67,7 @@ The walls are low, so the beam shines over them. Standing at a wall you can burn
 - **Bosses:** the Rat King, the Brood Mother and the Gravebreaker have their own models (about 3–4k triangles, no skeleton; legs and tail move in the rat shader); the Plague Cultist is a rigged model that really walks (skeletal animation; only one on screen).
 - **Doors are stone gates:** good doors have wooden leaves, bad ones a portcullis. The opening glows in the door's colour and stays see-through, so rats behind a gate stay visible.
 - **The cart** has a lit lantern in front, the driver's bench in the middle and a push bar at the back. The lamplighter is a rigged model playing a sitting loop. The cart rocks faster with a bigger crowd (only for the look; the road speed is the difficulty and does not change).
-- **Menu:** Hero, Cart and Shop screens, a gear for Settings (sound, vibration; more to come). The frozen Three lanes mode is a small button at the bottom.
+- **Menu:** Hero, Cart and Shop screens, a gear for Settings (sound, vibration, the Swarm ×4 experiment). The frozen Three lanes mode is a small button at the bottom.
 - **Toon style:** thick black outlines and flat light in two or three steps, like a cartoon. Colours follow the "road" concept: purple-grey stones, teal-blue night, orange lamp light.
 - **Night town:** a cobbled road between low stone walls, street lamps standing on the walls, half-timbered houses with lit windows behind them, graveyards behind iron fences, dead trees.
 - **Each district looks different:** haystacks, farm carts and wells in the Outskirts; market stalls and barrels in the Market; crypts and weeping angels among the graves in the Graveyard; saints with lanterns and candle shrines near the Cathedral.
@@ -126,6 +127,7 @@ scripts/world/mesh_kit.gd builds small props (dead trees, lane posts) from primi
 scripts/audio/sound.gd    sound effects and music with a muffled menu mix
 scripts/ui/game_ui.gd     menu, settings, hero and cart screens, shop, HUD, pause, results, hints, vignette
 tools/balance_bot.gd      headless balance bot
+tools/perf_probe.gd       how many ms a frame the rats cost at N rats
 tools/gen_audio.py        sound and music generator
 tools/models/             scripts that prepare models for the phone (incl. baking animations)
 assets/models/            the models (GLB); env_* line the road, far_* stand far away, boss_* are the bosses
@@ -159,7 +161,7 @@ godot --headless --path . -s tools/models/vat_res.gd -- out/townsman_vat.bin res
 
 For Meshy models that are already light, `slim.py in.glb out.glb 256 --height 1.0` keeps the geometry (and the skeleton, without `--height`), drops normal and roughness maps, shrinks the colour texture and puts the model on the ground. `--width W` and `--length L` size it by the other axes, `--yaw DEG` turns it to face +z first, `--stretch sx,sy,sz` squashes or stretches it at the end.
 
-For models that are already light, `reduce.py in.glb out.glb 1600` simplifies and keeps the original UVs. Needs `trimesh`, `meshoptimizer`, `xatlas`, `scipy`, `Pillow`.
+For models that are already light, `reduce.py in.glb out.glb 1600` simplifies and keeps the original UVs and normals (the low rat for the swarm: `reduce.py rat_meshy.glb rat_meshy_lo.glb 300`; below 300 it loses a leg). Needs `trimesh`, `meshoptimizer`, `xatlas`, `scipy`, `Pillow`.
 
 Scenery props from Meshy (about 15k triangles each) go through both: `reduce.py` (it stops early where UV seams block it, which is fine), then `slim.py` with the real size in metres (people are 1 m tall):
 
@@ -179,7 +181,7 @@ godot --headless --fixed-fps 30 --path . --script tools/balance_bot.gd -- idle,f
 godot --headless --fixed-fps 30 --path . --script tools/balance_bot.gd -- human,smart 6 mode=road meta=5
 ```
 
-`mode=road` picks the one-road mode, `meta=N` sets every shop upgrade to level N, and any balance number can be overridden: `enemy_hp_growth=1.4`.
+`mode=road` picks the one-road mode, `meta=N` sets every shop upgrade to level N, `swarm=1` turns on Swarm ×4, and any balance number can be overridden: `enemy_hp_growth=1.4`.
 
 Median life, 6 runs each (19.11.2026):
 
@@ -195,6 +197,10 @@ Later on 19.11 hordes became about 2.5 times bigger, each rat weaker, and packed
 Losses now build up over the last two minutes of a run instead of hitting a wall in one wave. Known weak spots: on the road a player who never moves still lives about three minutes (the beam lights the door in front of them), and in three lanes the `human` bot dies early at shop 0 because it chases chapels with a slow reaction (the `smart` bot, doing the same with instant reactions, lives over five minutes).
 
 **25.11.2026, patterns and nights** (road, shop 0, 6 runs). The first night is about as hard as before; after it there is no wall any more. `human`: 2 of 6 runs reach the third night (wave 28, ~12 minutes), the rest fall in the Graveyard (waves 8–9: ambush and pincers). `smart`: most runs end in the first night, one reaches wave 25. Late runs end when a boss gets through, not from a sudden jump in rat health. Set `BOT_CAUSES=1` to print, for each run, the wave it ended on and the people lost by rat kind.
+
+**25.11.2026, Swarm ×4** (road, shop 0, `human`, the same 4 seeds). Normal: waves 28, 9, 9, 28. Swarm: 36, 8, 26, 8. About as hard; early deaths come one wave sooner, long runs go further (late on the 5,600 cap holds back new rats).
+
+**Speed.** Rats are drawn from fixed slots: colour, size and phase are written once when a rat appears, and each frame only position, heat and what moves for its kind. On this machine (no rendering) rats cost per frame: 1,400 — about 3.5 ms (was 8.7); 5,600 in the swarm — about 13 ms. `godot --headless --path . --script tools/perf_probe.gd -- 5600 1` measures it.
 
 `trace` prints a single run wave by wave: crowd, heat, reach, width, pressure, rats burned, people lost by rat kind, upgrades:
 

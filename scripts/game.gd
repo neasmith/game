@@ -111,6 +111,8 @@ var mode: int = Mode.LANES
 var bot_mode := false
 ## Бот задаёт уровень всех улучшений магазина; -1 — брать из сохранения.
 var bot_meta_level := -1
+## Бот включает рой (опыт «крыс вчетверо больше»).
+var bot_swarm := false
 ## Режим при запуске; -1 — последний выбранный игроком.
 var start_mode := -1
 
@@ -131,6 +133,8 @@ var upgrades_taken := 0
 ## Сколько людей забрали дошедшие крысы (и по видам крыс — для бота).
 var lost := 0
 var lost_by_kind := {}
+## Доля человека, которую уже «съели» мелкие крысы роя (забирают по четверти).
+var _breach_carry := 0.0
 var coins_earned := 0
 ## Дары этого забега.
 var fear_bonus := 1.0
@@ -243,6 +247,8 @@ func _ready() -> void:
 	ui.menu_requested.connect(_on_menu)
 	ui.sound_toggled.connect(_on_sound_toggled)
 	ui.vibration_toggled.connect(_on_vibration_toggled)
+	ui.swarm_toggled.connect(_on_swarm_toggled)
+	ui.set_swarm(save.swarm)
 	ui.mode_selected.connect(_on_mode_selected)
 	ui.purchase_requested.connect(_on_purchase)
 	ui.boon_chosen.connect(_on_boon_chosen)
@@ -349,6 +355,8 @@ func start_run(seed_value := -1) -> void:
 		rng.randomize()
 	Engine.time_scale = 1.0
 	_clear_world()
+	enemies.set_swarm(save.swarm or bot_swarm)
+	_breach_carry = 0.0
 	_apply_meta()
 	squad.reset(_start_count())
 	squad.running = true
@@ -1020,19 +1028,30 @@ func on_doors_crossed(row: Doors.Row) -> void:
 
 # ---------- события от систем ----------
 
-func on_enemy_killed(kind: int, pos: Vector3, size: float, ash: Color) -> void:
+## weight — доля обычной крысы (в рое мелкие — четверть): пищат реже.
+func on_enemy_killed(kind: int, pos: Vector3, size: float, ash: Color, weight := 1.0) -> void:
 	kills += 1
 	effects.burn_death(pos, ash, size)
-	sound.play("squeak", rng.randf_range(0.9, 1.25) / (1.0 + size * 0.3))
+	if weight >= 1.0 or rng.randf() < weight:
+		sound.play("squeak", rng.randf_range(0.9, 1.25) / (1.0 + size * 0.3))
 	if kind == Enemies.Kind.BOSS:
 		_boss_defeated(pos)
 	elif kind == Enemies.Kind.TANK or kind == Enemies.Kind.SPAWNER:
 		effects.shake(0.1)
 
 
-func on_breach(kind: int, hp_left: float, pos: Vector3, size: float, ash: Color) -> void:
+## weight — доля обычной крысы: мелкие из роя забирают долю человека,
+## доли копятся, и каждый целый — минус один.
+func on_breach(kind: int, hp_left: float, pos: Vector3, size: float, ash: Color, weight := 1.0) -> void:
 	# Король считается так же, как все: почти сожжённый король оставляет шанс выжить.
 	var loss := maxi(1, ceili(hp_left / balance.soldier_value_at(level)))
+	if weight < 1.0:
+		_breach_carry += loss * weight
+		loss = floori(_breach_carry + 0.001)
+		_breach_carry -= loss
+		if loss == 0:
+			effects.burst(Vector3(pos.x, 0.0, Squad.FRONT_Z), ash, 3, 2.0, 0.1 * size, 3.0, 0.4)
+			return
 	if kind == Enemies.Kind.BOSS:
 		# Дошедший король — беда: забирает не меньше половины толпы.
 		loss = maxi(loss, ceili(squad.count * 0.5))
@@ -1306,7 +1325,7 @@ func _apply_lens() -> void:
 func _hero_step(dt: float) -> void:
 	flash_left = maxf(0.0, flash_left - dt)
 	flash_cooldown = maxf(0.0, flash_cooldown - dt)
-	if bot_mode and flash_cooldown <= 0.0 and enemies.n > 40:
+	if bot_mode and flash_cooldown <= 0.0 and enemies.n > 40 * enemies.swarm:
 		use_flash()
 	ui.set_flash(flash_cooldown, flash_left > 0.0)
 
@@ -1582,6 +1601,11 @@ func _on_sound_toggled(on: bool) -> void:
 
 func _on_vibration_toggled(on: bool) -> void:
 	save.vibration = on
+	save.save()
+
+
+func _on_swarm_toggled(on: bool) -> void:
+	save.swarm = on
 	save.save()
 	_click()
 	_vibrate(30)

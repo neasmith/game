@@ -28,9 +28,18 @@ extends Node3D
 
 enum Kind { NORMAL, FAST, TANK, BOSS, JUMPER, CHARGER, SPAWNER }
 
-## Крыс на экране до стольки (толпа облегчена ради них).
+## Крыс на экране до стольки (толпа облегчена ради них); в рое — вчетверо больше.
 const CAPACITY := 1400
 const STRIDE := 20
+## Опыт «рой» (переключатель в настройках): мелкие стайные крысы (обычная,
+## быстрая, прыгун) появляются по SWARM штук вместо одной, ростом SWARM_SIZE.
+## Жизнь у каждой та же: луч жжёт всех на своём месте сразу, и место очищается
+## так же быстро. Дошедшая до толпы забирает в SWARM раз меньше людей.
+## Четвёрка встаёт кучкой вокруг места одной крысы (SWARM_SPREAD — в длинах вида).
+const SWARM := 4
+const SWARM_SIZE := 0.6
+const SWARM_SPREAD := 0.1
+const SWARM_KINDS := [true, true, false, false, true, false, false]
 
 ## Свойства по видам — в порядке Kind.
 const HP_MULT := [1.0, 0.5, 6.0, 1.0, 1.6, 2.4, 5.0]
@@ -113,6 +122,9 @@ var game  # Game
 var balance: Balance
 
 var n := 0
+## 1 — как обычно, SWARM — рой (включает игра в начале забега).
+var swarm := 1
+var capacity := 0
 var kind := PackedInt32Array()
 var px := PackedFloat32Array()
 var pz := PackedFloat32Array()
@@ -125,6 +137,8 @@ var burn := PackedFloat32Array()
 var flash := PackedFloat32Array()
 var timer := PackedFloat32Array()
 var dead := PackedByteArray()
+## Длина каждой крысы, м (SCALE вида; в рое мелкие — меньше).
+var rat_size := PackedFloat32Array()
 ## Высота, на которую крыса забралась на других (плавно догоняет нужную).
 var lift := PackedFloat32Array()
 ## Номер босса в массивах или -1 и какой он (см. BOSS_SCALE).
@@ -158,6 +172,15 @@ var _fill_buf := PackedFloat32Array()
 var _fill_eye_buf := PackedFloat32Array()
 var _carpet_buf := PackedFloat32Array()
 var _cells := PackedInt32Array()
+## Клетка куч и их число: в рое клетка мельче, под размер крыс.
+var _pile_cell := PILE_CELL
+var _pile_cols := PILE_COLS
+var _pile_rows := PILE_ROWS
+## Сетки крыс: обычная и упрощённая для роя (крыс вчетверо больше).
+var _rat_mesh: Mesh
+var _rat_mesh_lo: Mesh
+var _fill_mesh: Mesh
+var _fill_mesh_lo: Mesh
 var _body_buf := PackedFloat32Array()
 var _eye_buf := PackedFloat32Array()
 var _fire_buf := PackedFloat32Array()
@@ -180,29 +203,7 @@ var _grid_next := PackedInt32Array()
 func setup(game_ref, balance_ref: Balance) -> void:
 	game = game_ref
 	balance = balance_ref
-	kind.resize(CAPACITY)
-	px.resize(CAPACITY)
-	pz.resize(CAPACITY)
-	base_x.resize(CAPACITY)
-	hp.resize(CAPACITY)
-	max_hp.resize(CAPACITY)
-	speed.resize(CAPACITY)
-	phase.resize(CAPACITY)
-	burn.resize(CAPACITY)
-	flash.resize(CAPACITY)
-	timer.resize(CAPACITY)
-	dead.resize(CAPACITY)
-	lift.resize(CAPACITY)
-	fire_left.resize(CAPACITY)
 	_grid_head.resize(GRID_COLS * GRID_ROWS)
-	_grid_next.resize(CAPACITY)
-	_cells.resize(PILE_COLS * PILE_ROWS)
-	_fill_buf.resize(CAPACITY * STRIDE)
-	_fill_eye_buf.resize(CAPACITY * STRIDE)
-	_carpet_buf.resize(CAPACITY * 12)
-	_body_buf.resize(CAPACITY * STRIDE)
-	_eye_buf.resize(CAPACITY * STRIDE)
-	_fire_buf.resize(CAPACITY * STRIDE)
 	# Подложка рисуется первой, под крысами.
 	var carpet_mesh := PlaneMesh.new()
 	carpet_mesh.size = Vector2(1.0, 1.0)
@@ -210,15 +211,15 @@ func setup(game_ref, balance_ref: Balance) -> void:
 	_carpet = MultiMesh.new()
 	_carpet.transform_format = MultiMesh.TRANSFORM_3D
 	_carpet.mesh = carpet_mesh
-	_carpet.instance_count = CAPACITY
-	_carpet.visible_instance_count = 0
 	var carpet_node := MultiMeshInstance3D.new()
 	carpet_node.multimesh = _carpet
 	carpet_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(carpet_node)
-	_fill = _make_multimesh(Models.rat_fillers_mesh())
+	_rat_mesh = Models.mesh_with(Models.RAT, Models.RAT_SHADER)
+	_fill_mesh = Models.rat_fillers_mesh(Models.RAT_SMALL)
+	_fill = _make_multimesh(_fill_mesh)
 	_fill_eyes = _make_multimesh(Models.rat_eyes_mesh(true))
-	_body = _make_multimesh(Models.mesh_with(Models.RAT, Models.RAT_SHADER))
+	_body = _make_multimesh(_rat_mesh)
 	_eyes = _make_multimesh(Models.rat_eyes_mesh())
 	var flame := QuadMesh.new()
 	flame.size = Vector2(1.0, 1.0)
@@ -226,6 +227,57 @@ func setup(game_ref, balance_ref: Balance) -> void:
 	flame.material = Models.shader_material(Models.FLAME_SHADER, null)
 	_fire = _make_multimesh(flame)
 	_build_cultist()
+	set_swarm(false)
+
+
+## Размер массивов и MultiMesh под столько крыс (меняется, только когда
+## включают или выключают рой — в начале забега).
+func _set_capacity(cap: int) -> void:
+	if cap == capacity:
+		return
+	capacity = cap
+	# Упакованные массивы — по одному (в цикле по списку менялись бы копии).
+	kind.resize(cap)
+	px.resize(cap)
+	pz.resize(cap)
+	base_x.resize(cap)
+	hp.resize(cap)
+	max_hp.resize(cap)
+	speed.resize(cap)
+	phase.resize(cap)
+	burn.resize(cap)
+	flash.resize(cap)
+	timer.resize(cap)
+	dead.resize(cap)
+	lift.resize(cap)
+	fire_left.resize(cap)
+	rat_size.resize(cap)
+	_grid_next.resize(cap)
+	_fill_buf.resize(cap * STRIDE)
+	_fill_eye_buf.resize(cap * STRIDE)
+	_body_buf.resize(cap * STRIDE)
+	_eye_buf.resize(cap * STRIDE)
+	_fire_buf.resize(cap * STRIDE)
+	_carpet_buf.resize(cap * 12)
+	for multimesh in [_body, _eyes, _fire, _fill, _fill_eyes, _carpet]:
+		multimesh.instance_count = cap
+		multimesh.visible_instance_count = 0
+
+
+## Включает или выключает рой; вызывать до появления крыс (в начале забега).
+func set_swarm(on: bool) -> void:
+	swarm = SWARM if on else 1
+	_set_capacity(CAPACITY * swarm)
+	var cell := PILE_CELL * (SWARM_SIZE if on else 1.0)
+	_pile_cell = cell
+	_pile_cols = ceili(PILE_COLS * PILE_CELL / cell)
+	_pile_rows = ceili(PILE_ROWS * PILE_CELL / cell)
+	_cells.resize(_pile_cols * _pile_rows)
+	if on and _rat_mesh_lo == null:
+		_rat_mesh_lo = Models.mesh_with(Models.RAT_LO, Models.RAT_SHADER)
+		_fill_mesh_lo = Models.rat_fillers_mesh(Models.RAT_LO)
+	_body.mesh = _rat_mesh_lo if on else _rat_mesh
+	_fill.mesh = _fill_mesh_lo if on else _fill_mesh
 
 
 ## Король и культист.
@@ -296,8 +348,6 @@ func _make_multimesh(mesh: Mesh) -> MultiMesh:
 	multimesh.use_colors = true
 	multimesh.use_custom_data = true
 	multimesh.mesh = mesh
-	multimesh.instance_count = CAPACITY
-	multimesh.visible_instance_count = 0
 	var node := MultiMeshInstance3D.new()
 	node.multimesh = multimesh
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -333,15 +383,37 @@ static func half_length(k: int) -> float:
 # ---------- появление ----------
 
 ## hp_scale — доля обычной жизни (детёныши толстяков и короля слабее).
+## В рое мелкие стайные появляются кучкой по SWARM; возвращает первую.
 func spawn(k: int, x: float, z: float, level: int, hp_scale := 1.0, min_hp := 0.0) -> int:
-	if n >= CAPACITY:
+	if swarm <= 1 or not SWARM_KINDS[k]:
+		return _spawn_one(k, x, z, level, hp_scale, min_hp, SCALE[k])
+	var first := -1
+	var step: float = SCALE[k] * SWARM_SPREAD
+	var turn: float = game.rng.randf() * TAU
+	for s in swarm:
+		var r := step * sqrt(s + 0.5)
+		var a: float = turn + s * 2.39996323
+		var i := _spawn_one(k, x + r * cos(a), z + r * sin(a) * 1.3, level, hp_scale, min_hp, SCALE[k] * SWARM_SIZE)
+		if first < 0:
+			first = i
+	return first
+
+
+## Сколько людей стоит дошедшая крыса этого вида (в рое мелкие — долю).
+func breach_weight(k: int) -> float:
+	return 1.0 / swarm if SWARM_KINDS[k] else 1.0
+
+
+func _spawn_one(k: int, x: float, z: float, level: int, hp_scale: float, min_hp: float, length: float) -> int:
+	if n >= capacity:
 		return -1
 	var i := n
 	n += 1
-	var half_w: float = SCALE[k] * 0.25
+	var half_w: float = length * 0.25
 	var field := Geo.field_half
 	x = clampf(x, -field + half_w, field - half_w) if half_w < field else 0.0
 	kind[i] = k
+	rat_size[i] = length
 	px[i] = x
 	base_x[i] = x
 	pz[i] = z
@@ -366,7 +438,8 @@ func spawn(k: int, x: float, z: float, level: int, hp_scale := 1.0, min_hp := 0.
 		ram_state = Ram.WALK
 		ram_time = 0.0
 	else:
-		spawned_hp += life
+		spawned_hp += life * breach_weight(k)
+	_write_static(i)
 	return i
 
 
@@ -383,11 +456,11 @@ func _kill(j: int, split: bool) -> void:
 	var k := kind[j]
 	var pos := Vector3(px[j], 0.0, pz[j])
 	if wildfire:
-		_spread_fire(pos.x, pos.z, SCALE[k])
+		_spread_fire(pos.x, pos.z, rat_size[j])
 	if j == boss:
 		boss = -1
 		_ram_strip.visible = false
-	game.on_enemy_killed(k, pos, SCALE[k], ASH_COLORS[k])
+	game.on_enemy_killed(k, pos, rat_size[j], ASH_COLORS[k], breach_weight(k))
 	if not split:
 		return
 	match k:
@@ -412,19 +485,25 @@ func process(delta: float, beam: Beam, beam_on: bool) -> void:
 	if wildfire:
 		_build_grid()
 	# Догорание и факелы жгут от силы толпы, даже когда луч не на крысе.
-	var base_heat: float = beam.heat * game.flash_heat() if beam_on else 0.0
+	var flash_mult: float = game.flash_heat()
+	var fear_bonus: float = game.fear_bonus
+	var base_heat: float = beam.heat * flash_mult if beam_on else 0.0
+	# Дальше этого луч не достаёт — таких крыс не проверяем.
+	var beam_far: float = beam.start_z - beam.reach
+	var breach_z: float = Squad.BREACH_Z
+	var ram_j := boss if boss >= 0 and boss_type == 2 else -1
 	for j in total:
 		if dead[j]:
 			continue
 		var k := kind[j]
-		var r: float = SCALE[k] * 0.5
-		var lit := beam_on and beam.covers(px[j], pz[j], r)
+		var r: float = rat_size[j] * 0.5
+		var lit := beam_on and pz[j] + r >= beam_far and beam.covers(px[j], pz[j], r)
 		var shielded := aura and j != boss and (px[j] - ax) * (px[j] - ax) + (pz[j] - az) * (pz[j] - az) < AURA_R * AURA_R
 		var dps := 0.0
 		if lit:
 			burning += 1
-			dps = beam.heat_at(pz[j]) * (AURA_HEAT if shielded else 1.0) * game.flash_heat()
-			if j == boss and boss_type == 2:
+			dps = beam.heat_at(pz[j]) * (AURA_HEAT if shielded else 1.0) * flash_mult
+			if j == ram_j:
 				dps *= _ram_heat()
 			if afterburn:
 				fire_left[j] = AFTERBURN_TIME
@@ -432,7 +511,7 @@ func process(delta: float, beam: Beam, beam_on: bool) -> void:
 			if embers > 0 and game.rng.randf() < delta * 2.5:
 				embers -= 1
 				game.effects.ember(Vector3(px[j], r * 0.6, pz[j]), r)
-		else:
+		elif burn[j] > 0.0:
 			burn[j] = maxf(0.0, burn[j] - delta * 1.2)
 		if not lit and fire_left[j] > 0.0:
 			fire_left[j] -= delta
@@ -448,38 +527,39 @@ func process(delta: float, beam: Beam, beam_on: bool) -> void:
 				continue
 		var step := speed[j]
 		if lit and not shielded:
-			step *= FEAR[k] * (game.fear_bonus if k != Kind.CHARGER else 1.0)
+			step *= FEAR[k] * (fear_bonus if k != Kind.CHARGER else 1.0)
 		var wiggle := 0.07
-		match k:
-			Kind.FAST:
-				wiggle = 0.55
-			Kind.JUMPER:
-				step *= 3.4 if fmod(_time + phase[j], JUMP_CYCLE) > JUMP_CYCLE - JUMP_TIME else 0.3
-			Kind.CHARGER:
-				if pz[j] > CHARGE_Z:
-					step = speed[j] * CHARGE_BOOST
-			Kind.SPAWNER:
-				timer[j] -= delta
-				if timer[j] <= 0.0 and pz[j] < BROOD_STOP_Z:
-					timer[j] = BROOD_INTERVAL
-					for side: float in [-1.0, 1.0]:
-						spawn(Kind.FAST, px[j] + side * 0.7, pz[j] - 0.4, game.level, 0.5)
-			Kind.BOSS:
-				wiggle = 0.0
-				step *= _boss_step(j, delta, field)
-		var half_w: float = SCALE[k] * 0.25
+		if k != Kind.NORMAL:
+			match k:
+				Kind.FAST:
+					wiggle = 0.55
+				Kind.JUMPER:
+					step *= 3.4 if fmod(_time + phase[j], JUMP_CYCLE) > JUMP_CYCLE - JUMP_TIME else 0.3
+				Kind.CHARGER:
+					if pz[j] > CHARGE_Z:
+						step = speed[j] * CHARGE_BOOST
+				Kind.SPAWNER:
+					timer[j] -= delta
+					if timer[j] <= 0.0 and pz[j] < BROOD_STOP_Z:
+						timer[j] = BROOD_INTERVAL
+						for side: float in [-1.0, 1.0]:
+							spawn(Kind.FAST, px[j] + side * 0.7, pz[j] - 0.4, game.level, 0.5)
+				Kind.BOSS:
+					wiggle = 0.0
+					step *= _boss_step(j, delta, field)
+		var half_w: float = rat_size[j] * 0.25
 		px[j] = clampf(base_x[j] + wiggle * sin(phase[j] + _time * (3.4 if k == Kind.FAST else 5.0)), -field + half_w, field - half_w)
 		pz[j] += step * delta
-		if j == boss and boss_type == 2:
+		if j == ram_j:
 			_ram_arrive(j)
 		if flash[j] > 0.0:
 			flash[j] = maxf(0.0, flash[j] - delta)
-		if pz[j] + r * 0.6 >= Squad.BREACH_Z:
+		if pz[j] + r * 0.6 >= breach_z:
 			# Крыса дошла до толпы.
 			dead[j] = 1
 			if j == boss:
 				boss = -1
-			game.on_breach(k, hp[j], Vector3(px[j], 0.0, pz[j]), SCALE[k], ASH_COLORS[k])
+			game.on_breach(k, hp[j], Vector3(px[j], 0.0, pz[j]), rat_size[j], ASH_COLORS[k], breach_weight(k))
 	_render_ram()
 
 
@@ -640,147 +720,85 @@ func _move(from: int, to: int) -> void:
 	dead[to] = dead[from]
 	lift[to] = lift[from]
 	fire_left[to] = fire_left[from]
+	rat_size[to] = rat_size[from]
+	_move_slot(from, to)
 
 
 # ---------- отрисовка ----------
 
 func render(delta := 1.0 / 60.0) -> void:
-	var shown := 0
 	var flames := 0
-	var fills := 0
 	var king_shown := false
 	_cells.fill(0)
 	for j in n:
 		if dead[j]:
 			continue
 		var k := kind[j]
-		var size: float = SCALE[k]
+		var size := rat_size[j]
+		var x := px[j]
+		var z := pz[j]
+		var b := j * STRIDE
+		var glow := flash[j] * 3.0
 		if k == Kind.BOSS:
 			if boss_type == 3:
 				continue
 			size = BOSS_SCALE[boss_type]
-		# Куча: каждая следующая крыса в клетке лезет на предыдущих.
-		var want := 0.0
-		if k != Kind.BOSS:
-			var cx := clampi(int((px[j] + Geo.ROAD_HALF) / PILE_CELL), 0, PILE_COLS - 1)
-			var cz := clampi(int(-pz[j] / PILE_CELL), 0, PILE_ROWS - 1)
-			var c := cz * PILE_COLS + cx
+			_render_boss(j, size, glow)
+			king_shown = true
+		else:
+			# Куча: каждая следующая крыса в клетке лезет на предыдущих.
+			var cx := clampi(int((x + Geo.ROAD_HALF) / _pile_cell), 0, _pile_cols - 1)
+			var cz := clampi(int(-z / _pile_cell), 0, _pile_rows - 1)
+			var c := cz * _pile_cols + cx
 			var layer := mini(_cells[c], PILE_LAYERS)
 			_cells[c] += 1
-			want = layer * 0.3 * size
-		lift[j] = move_toward(lift[j], want, delta * 2.5)
-		var sx := size
-		var sy := size
-		var sz := size
-		var hop := 0.0
-		var run := 1.0
-		var yaw := 0.0
-		match k:
-			Kind.FAST:
-				yaw = clampf(0.55 * 3.4 * cos(phase[j] + _time * 3.4) / maxf(speed[j], 0.1), -0.6, 0.6)
-			Kind.JUMPER:
-				var cycle := fmod(_time + phase[j], JUMP_CYCLE)
-				if cycle > JUMP_CYCLE - JUMP_TIME:
-					var leap := sin((cycle - (JUMP_CYCLE - JUMP_TIME)) / JUMP_TIME * PI)
-					hop = size * 0.8 * leap
-					sz *= 1.0 + 0.25 * leap
-					run = 0.2
-				else:
-					# Крадётся: прижимается к земле.
-					sy *= 0.85
-					run = 0.5
-			Kind.CHARGER:
-				if pz[j] > CHARGE_Z:
-					sy *= 0.8
-					sz *= 1.15
-					run = 1.8
-			Kind.SPAWNER:
-				run = 0.5
-			Kind.BOSS:
-				run = 0.45
-				if boss_type == 2:
-					match ram_state:
-						Ram.CHARGE:
-							run = 2.2
-							sy *= 0.85
-						Ram.AIM:
-							# Роет землю перед рывком.
-							run = 1.4
-						Ram.STUN:
-							run = 0.0
-							yaw = 0.25 * sin(_time * 9.0)
-		var c := cos(yaw)
-		var s := sin(yaw)
-		var b := shown * STRIDE
-		shown += 1
-		var x := px[j]
-		var z := pz[j]
-		_body_buf[b] = c * sx
-		_body_buf[b + 1] = 0.0
-		_body_buf[b + 2] = s * sz
-		_body_buf[b + 3] = x
-		_body_buf[b + 4] = 0.0
-		_body_buf[b + 5] = sy
-		_body_buf[b + 6] = 0.0
-		_body_buf[b + 7] = hop + lift[j]
-		_body_buf[b + 8] = -s * sx
-		_body_buf[b + 9] = 0.0
-		_body_buf[b + 10] = c * sz
-		_body_buf[b + 11] = z
-		var tint: Color = BOSS_TINT[boss_type] if k == Kind.BOSS else TINT[k]
-		_body_buf[b + 12] = tint.r
-		_body_buf[b + 13] = tint.g
-		_body_buf[b + 14] = tint.b
-		_body_buf[b + 15] = 1.0
-		_body_buf[b + 16] = phase[j]
-		_body_buf[b + 17] = run
-		_body_buf[b + 18] = burn[j]
-		var glow := flash[j] * 3.0
-		if k == Kind.CHARGER and z > CHARGE_Z:
-			glow = maxf(glow, 0.25 + 0.2 * absf(sin(_time * 18.0)))
-		_body_buf[b + 19] = glow
-		for q in 12:
-			_eye_buf[b + q] = _body_buf[b + q]
-		if k == Kind.BOSS and boss_type < _boss_meshes.size():
-			# Босс рисуется своей моделью: копируем его запись, а в общей
-			# сетке крыс и глаз его прячем (нулевой размер).
-			for q in STRIDE:
-				_king_buf[q] = _body_buf[b + q]
-			king_shown = true
-			for q in [0, 1, 2, 4, 5, 6, 8, 9, 10]:
-				_body_buf[b + q] = 0.0
-				_eye_buf[b + q] = 0.0
-		var eye: Color = EYE_COLORS[k]
-		_eye_buf[b + 12] = eye.r
-		_eye_buf[b + 13] = eye.g
-		_eye_buf[b + 14] = eye.b
-		_eye_buf[b + 15] = 1.0
-		_eye_buf[b + 16] = phase[j]
-		_eye_buf[b + 17] = run
-		# Подложка под каждой крысой; массовка — у мелких стайных.
-		var cb := (shown - 1) * 12
-		var cs := size * 1.7
-		_carpet_buf[cb] = cs
-		_carpet_buf[cb + 1] = 0.0
-		_carpet_buf[cb + 2] = 0.0
+			lift[j] = move_toward(lift[j], layer * 0.3 * size, delta * 2.5)
+			var hop := 0.0
+			match k:
+				Kind.FAST:
+					var yaw := clampf(0.55 * 3.4 * cos(phase[j] + _time * 3.4) / maxf(speed[j], 0.1), -0.6, 0.6)
+					_shape(b, size, size, size, yaw, true)
+				Kind.JUMPER:
+					var cycle := fmod(_time + phase[j], JUMP_CYCLE)
+					if cycle > JUMP_CYCLE - JUMP_TIME:
+						var leap := sin((cycle - (JUMP_CYCLE - JUMP_TIME)) / JUMP_TIME * PI)
+						hop = size * 0.8 * leap
+						_shape(b, size, size, size * (1.0 + 0.25 * leap), 0.0, true)
+						_run(b, 0.2, true)
+					else:
+						# Крадётся: прижимается к земле.
+						_shape(b, size, size * 0.85, size, 0.0, true)
+						_run(b, 0.5, true)
+				Kind.CHARGER:
+					if z > CHARGE_Z:
+						_shape(b, size, size * 0.8, size * 1.15, 0.0, false)
+						_run(b, 1.8, false)
+						glow = maxf(glow, 0.25 + 0.2 * absf(sin(_time * 18.0)))
+					else:
+						_shape(b, size, size, size, 0.0, false)
+						_run(b, 1.0, false)
+			var y := hop + lift[j]
+			_body_buf[b + 3] = x
+			_body_buf[b + 7] = y
+			_body_buf[b + 11] = z
+			_body_buf[b + 18] = burn[j]
+			_body_buf[b + 19] = glow
+			_eye_buf[b + 3] = x
+			_eye_buf[b + 7] = y
+			_eye_buf[b + 11] = z
+			if WITH_FILLERS[k]:
+				# Массовка стоит на земле, даже если сама крыса на куче.
+				_fill_buf[b + 3] = x
+				_fill_buf[b + 7] = hop
+				_fill_buf[b + 11] = z
+				_fill_buf[b + 18] = burn[j]
+				_fill_buf[b + 19] = glow
+				_fill_eye_buf[b + 3] = x
+				_fill_eye_buf[b + 7] = hop
+				_fill_eye_buf[b + 11] = z
+		var cb := j * 12
 		_carpet_buf[cb + 3] = x
-		_carpet_buf[cb + 4] = 0.0
-		_carpet_buf[cb + 5] = 1.0
-		_carpet_buf[cb + 6] = 0.0
-		_carpet_buf[cb + 7] = 0.02
-		_carpet_buf[cb + 8] = 0.0
-		_carpet_buf[cb + 9] = 0.0
-		_carpet_buf[cb + 10] = cs * 1.3
 		_carpet_buf[cb + 11] = z - size * 0.15
-		if WITH_FILLERS[k]:
-			var fb := fills * STRIDE
-			fills += 1
-			for q in 20:
-				_fill_buf[fb + q] = _body_buf[b + q]
-				_fill_eye_buf[fb + q] = _eye_buf[b + q]
-			# Массовка стоит на земле, даже если сама крыса на куче.
-			_fill_buf[fb + 7] = hop
-			_fill_eye_buf[fb + 7] = hop
 		var heat := burn[j]
 		if heat > 0.05:
 			# Пламя растёт, пока крыса горит; стоит на её спине.
@@ -789,35 +807,175 @@ func render(delta := 1.0 / 60.0) -> void:
 			# У боссов пламя меньше их самих, чтобы модель было видно.
 			var fs := minf(size, 1.4) * (0.7 + 0.6 * heat)
 			_fire_buf[f] = fs
-			_fire_buf[f + 1] = 0.0
-			_fire_buf[f + 2] = 0.0
 			_fire_buf[f + 3] = x
-			_fire_buf[f + 4] = 0.0
 			_fire_buf[f + 5] = fs
-			_fire_buf[f + 6] = 0.0
-			_fire_buf[f + 7] = hop + lift[j] + size * 0.12
-			_fire_buf[f + 8] = 0.0
-			_fire_buf[f + 9] = 0.0
+			_fire_buf[f + 7] = (0.0 if k == Kind.BOSS else _body_buf[b + 7]) + size * 0.12
 			_fire_buf[f + 10] = fs
 			_fire_buf[f + 11] = z + size * 0.1
 			_fire_buf[f + 16] = phase[j] * 7.0
 			_fire_buf[f + 17] = heat
 	_body.buffer = _body_buf
-	_body.visible_instance_count = shown
+	_body.visible_instance_count = n
 	_eyes.buffer = _eye_buf
-	_eyes.visible_instance_count = shown
+	_eyes.visible_instance_count = n
 	_fire.buffer = _fire_buf
 	_fire.visible_instance_count = flames
 	_fill.buffer = _fill_buf
-	_fill.visible_instance_count = fills
+	_fill.visible_instance_count = n
 	_fill_eyes.buffer = _fill_eye_buf
-	_fill_eyes.visible_instance_count = fills
+	_fill_eyes.visible_instance_count = n
 	_carpet.buffer = _carpet_buf
-	_carpet.visible_instance_count = shown
+	_carpet.visible_instance_count = n
 	_king.visible_instance_count = 1 if king_shown else 0
 	if king_shown:
 		_king.buffer = _king_buf
 	_render_cultist()
+
+
+## Король, матка или таран — своей моделью (MultiMesh на одного).
+func _render_boss(j: int, size: float, glow: float) -> void:
+	var run := 0.45
+	var sy := size
+	var yaw := 0.0
+	if boss_type == 2:
+		match ram_state:
+			Ram.CHARGE:
+				run = 2.2
+				sy *= 0.85
+			Ram.AIM:
+				# Роет землю перед рывком.
+				run = 1.4
+			Ram.STUN:
+				run = 0.0
+				yaw = 0.25 * sin(_time * 9.0)
+	var c := cos(yaw)
+	var s := sin(yaw)
+	_king_buf[0] = c * size
+	_king_buf[1] = 0.0
+	_king_buf[2] = s * size
+	_king_buf[3] = px[j]
+	_king_buf[4] = 0.0
+	_king_buf[5] = sy
+	_king_buf[6] = 0.0
+	_king_buf[7] = 0.0
+	_king_buf[8] = -s * size
+	_king_buf[9] = 0.0
+	_king_buf[10] = c * size
+	_king_buf[11] = pz[j]
+	var tint: Color = BOSS_TINT[boss_type]
+	_king_buf[12] = tint.r
+	_king_buf[13] = tint.g
+	_king_buf[14] = tint.b
+	_king_buf[15] = 1.0
+	_king_buf[16] = phase[j]
+	_king_buf[17] = run
+	_king_buf[18] = burn[j]
+	_king_buf[19] = glow
+
+
+## Размер и поворот крысы в слоте b (тело и глаза; fill — и массовка).
+## Нули матрицы (1, 4, 6, 9) никто не трогает — они так и остаются нулями.
+func _shape(b: int, sx: float, sy: float, sz: float, yaw: float, fill: bool) -> void:
+	var c := cos(yaw)
+	var s := sin(yaw)
+	var m0 := c * sx
+	var m2 := s * sz
+	var m8 := -s * sx
+	var m10 := c * sz
+	_body_buf[b] = m0
+	_body_buf[b + 2] = m2
+	_body_buf[b + 5] = sy
+	_body_buf[b + 8] = m8
+	_body_buf[b + 10] = m10
+	_eye_buf[b] = m0
+	_eye_buf[b + 2] = m2
+	_eye_buf[b + 5] = sy
+	_eye_buf[b + 8] = m8
+	_eye_buf[b + 10] = m10
+	if fill:
+		_fill_buf[b] = m0
+		_fill_buf[b + 2] = m2
+		_fill_buf[b + 5] = sy
+		_fill_buf[b + 8] = m8
+		_fill_buf[b + 10] = m10
+		_fill_eye_buf[b] = m0
+		_fill_eye_buf[b + 2] = m2
+		_fill_eye_buf[b + 5] = sy
+		_fill_eye_buf[b + 8] = m8
+		_fill_eye_buf[b + 10] = m10
+
+
+## Темп бега лап в слоте b.
+func _run(b: int, run: float, fill: bool) -> void:
+	_body_buf[b + 17] = run
+	_eye_buf[b + 17] = run
+	if fill:
+		_fill_buf[b + 17] = run
+		_fill_eye_buf[b + 17] = run
+
+
+## Постоянная часть записи крысы i в сетках (цвет, фаза, размер, подложка) —
+## пишется один раз при появлении; каждый кадр render меняет только положение,
+## жар и то, что у вида шевелится. Запись крысы i лежит в слоте i всех сеток,
+## compact переносит её вместе с крысой.
+func _write_static(i: int) -> void:
+	var k := kind[i]
+	var b := i * STRIDE
+	var fill: bool = WITH_FILLERS[k]
+	# Босса рисует своя модель: в общих сетках он нулевого размера.
+	var size := 0.0 if k == Kind.BOSS else rat_size[i]
+	_shape(b, size, size, size, 0.0, true)
+	if not fill:
+		for q in [0, 2, 5, 8, 10]:
+			_fill_buf[b + q] = 0.0
+			_fill_eye_buf[b + q] = 0.0
+	var run := 0.5 if k == Kind.SPAWNER else 1.0
+	var tint: Color = TINT[k]
+	_body_buf[b + 12] = tint.r
+	_body_buf[b + 13] = tint.g
+	_body_buf[b + 14] = tint.b
+	_body_buf[b + 15] = 1.0
+	_body_buf[b + 16] = phase[i]
+	_body_buf[b + 17] = run
+	_body_buf[b + 18] = 0.0
+	_body_buf[b + 19] = 0.0
+	var eye: Color = EYE_COLORS[k]
+	_eye_buf[b + 12] = eye.r
+	_eye_buf[b + 13] = eye.g
+	_eye_buf[b + 14] = eye.b
+	_eye_buf[b + 15] = 1.0
+	_eye_buf[b + 16] = phase[i]
+	_eye_buf[b + 17] = run
+	if fill:
+		for q in range(12, 20):
+			_fill_buf[b + q] = _body_buf[b + q]
+		for q in range(12, 18):
+			_fill_eye_buf[b + q] = _eye_buf[b + q]
+	# Тёмная подложка под крысой (под культистом её нет).
+	var carpet := rat_size[i]
+	if k == Kind.BOSS:
+		carpet = 0.0 if boss_type == 3 else BOSS_SCALE[boss_type]
+	var cb := i * 12
+	var cs := carpet * 1.7
+	_carpet_buf[cb] = cs
+	_carpet_buf[cb + 5] = 1.0
+	_carpet_buf[cb + 7] = 0.02
+	_carpet_buf[cb + 10] = cs * 1.3
+
+
+## Переносит запись крысы в сетках из слота from в слот to.
+func _move_slot(from: int, to: int) -> void:
+	var fb := from * STRIDE
+	var tb := to * STRIDE
+	for q in STRIDE:
+		_body_buf[tb + q] = _body_buf[fb + q]
+		_eye_buf[tb + q] = _eye_buf[fb + q]
+		_fill_buf[tb + q] = _fill_buf[fb + q]
+		_fill_eye_buf[tb + q] = _fill_eye_buf[fb + q]
+	fb = from * 12
+	tb = to * 12
+	for q in 12:
+		_carpet_buf[tb + q] = _carpet_buf[fb + q]
 
 
 func _render_cultist() -> void:

@@ -19,6 +19,8 @@ var runs := 0
 var total_kills := 0
 var sound := true
 var vibration := true
+## Опыт «рой»: крыс вчетверо больше, они мельче (переключатель в настройках).
+var swarm := false
 ## Пройдено ли обучение в каждом режиме.
 var tutorial := {"lanes": false, "road": false}
 var coins := 0
@@ -52,6 +54,7 @@ static func load_or_new() -> SaveData:
 	data.total_kills = int(file.get_value("stats", "kills", 0))
 	data.sound = bool(file.get_value("settings", "sound", true))
 	data.vibration = bool(file.get_value("settings", "vibration", true))
+	data.swarm = bool(file.get_value("settings", "swarm", false))
 	data.mode = str(file.get_value("settings", "mode", "road"))
 	if not data.mode in MODES:
 		data.mode = "road"
@@ -82,6 +85,7 @@ func save() -> void:
 	file.set_value("stats", "kills", total_kills)
 	file.set_value("settings", "sound", sound)
 	file.set_value("settings", "vibration", vibration)
+	file.set_value("settings", "swarm", swarm)
 	file.set_value("settings", "mode", mode)
 	file.set_value("settings", "lens", lens)
 	file.set_value("stats", "beacons", beacons)

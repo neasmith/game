@@ -60,6 +60,7 @@ func _init() -> void:
 			_reset_human(1000 + r)
 			game.start_run(1000 + r)
 			var peak := 0
+			var rats_peak := 0
 			var first_loss := -1.0
 			while game.state == Game.State.PLAYING and game.elapsed < MAX_TIME:
 				_steer(game, strategy)
@@ -68,10 +69,11 @@ func _init() -> void:
 				frame_ms += (Time.get_ticks_usec() - t0) / 1000.0
 				frames += 1
 				peak = maxi(peak, game.squad.count)
+				rats_peak = maxi(rats_peak, game.enemies.n)
 				if first_loss < 0.0 and game.lost > 0:
 					first_loss = game.elapsed
 			if OS.get_environment("BOT_CAUSES") != "":
-				print("  run %d: wave %d, phase %d, boss type %d, losses %s" % [r, game.level + 1, game.phase, game.enemies.boss_type, str(game.lost_by_kind)])
+				print("  run %d: wave %d, phase %d, boss type %d, peak rats %d, losses %s" % [r, game.level + 1, game.phase, game.enemies.boss_type, rats_peak, str(game.lost_by_kind)])
 			times.append(game.elapsed)
 			waves.append(game.level + 1)
 			bosses.append(game.bosses)
@@ -102,6 +104,8 @@ func _make_game(packed: PackedScene, overrides: Array) -> Game:
 			road = pair[1] == "road"
 		elif pair[0] == "meta":
 			game.bot_meta_level = int(pair[1])
+		elif pair[0] == "swarm":
+			game.bot_swarm = pair[1] == "1"
 		else:
 			pairs.append(pair)
 	var target := road_balance if road else lanes_balance

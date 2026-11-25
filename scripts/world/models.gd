@@ -35,6 +35,8 @@ const GATE_OPENING := [Vector2(0.25, 0.76), Vector2(0.27, 0.68)]
 ## стаю лучше видно сверху). Крысы-массовка — та же модель поменьше.
 const RAT := "res://assets/models/rat_meshy.glb"
 const RAT_SMALL := "res://assets/models/rat_meshy.glb"
+## Та же крыса в 300 треугольников — для роя, где крыс вчетверо больше.
+const RAT_LO := "res://assets/models/rat_meshy_lo.glb"
 ## Боссы-крысы без скелета (рисуются шейдером крыс): матка и таран.
 const BOSS_MOTHER := "res://assets/models/boss_mother.glb"
 const BOSS_RAM := "res://assets/models/boss_gravebreaker.glb"
@@ -340,8 +342,8 @@ static func mesh_with(path: String, code: String) -> Mesh:
 
 ## Настоящая крыса не рисуется здесь — только две крысы-массовки вокруг неё
 ## одной сеткой. Фаза бега каждой — в альфе цвета вершин.
-static func rat_fillers_mesh() -> ArrayMesh:
-	var model := load_model(RAT_SMALL)
+static func rat_fillers_mesh(path := RAT_SMALL) -> ArrayMesh:
+	var model := load_model(path)
 	var src: Mesh = model["mesh"]
 	var arrays := src.surface_get_arrays(0)
 	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]

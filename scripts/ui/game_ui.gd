@@ -10,6 +10,7 @@ signal restart_requested
 signal menu_requested
 signal sound_toggled(on: bool)
 signal vibration_toggled(on: bool)
+signal swarm_toggled(on: bool)
 signal mode_selected(mode: int)
 signal purchase_requested(item_id: String)
 signal shop_opened
@@ -100,6 +101,9 @@ var _sound_buttons: Array[Button] = []
 var _vibration_buttons: Array[Button] = []
 var _sound_on := true
 var _vibration_on := true
+## Опыт «рой» в настройках.
+var _swarm_button: Button
+var _swarm_on := false
 
 
 func setup() -> void:
@@ -319,6 +323,18 @@ func _set_vibration(on: bool, notify: bool) -> void:
 func set_toggles(sound_on: bool, vibration_on: bool) -> void:
 	_set_sound(sound_on, false)
 	_set_vibration(vibration_on, false)
+
+
+func set_swarm(on: bool) -> void:
+	_set_swarm(on, false)
+
+
+func _set_swarm(on: bool, notify: bool) -> void:
+	_swarm_on = on
+	_swarm_button.text = "SWARM X4: " + ("ON" if on else "OFF")
+	_swarm_button.modulate = Color.WHITE if on else Color(1, 1, 1, 0.75)
+	if notify:
+		swarm_toggled.emit(on)
 
 
 func _center_column(top_anchor: float, separation := 28) -> VBoxContainer:
@@ -714,14 +730,20 @@ func _text(text: String, size: int, color := Style.TEXT) -> Label:
 	return label
 
 
-## Настройки: звук и вибрация; остальное — потом.
+## Настройки: звук, вибрация и опыт «рой».
 func _build_settings() -> Control:
 	var parts := _overlay("SETTINGS")
 	var column: VBoxContainer = parts[1]
 	column.add_child(_toggle_row())
 	column.add_child(_text("Sound · Vibration", 36, Style.MUTED))
 	column.add_child(_spacer(10))
-	column.add_child(_text("More settings are coming soon.", 40))
+	_swarm_button = _button("", false)
+	_swarm_button.custom_minimum_size = Vector2(560, 120)
+	_swarm_button.add_theme_font_size_override("font_size", 46)
+	_swarm_button.pressed.connect(func(): _set_swarm(not _swarm_on, true))
+	column.add_child(_centered(_swarm_button))
+	column.add_child(_text("Experiment: four times more rats, smaller ones.\nSame difficulty. Works from the next run.", 34, Style.MUTED))
+	_set_swarm(false, false)
 	column.add_child(_back_button(func(): return _settings_screen))
 	return parts[0]
 
