@@ -21,11 +21,12 @@ extends Node3D
 ## Выглядят как каменные ворота (модели Матвея): хорошие — с деревянными
 ## створками, плохие — с решёткой. Проём светится цветом двери и просвечивает.
 
-enum Kind { ADD, MUL, SUB, DIV, HEAT, WIDTH, REACH }
+## ROUTE — ворота развилки: на них район и особенность этапа; луч их не меняет.
+enum Kind { ADD, MUL, SUB, DIV, HEAT, WIDTH, REACH, ROUTE }
 
 const HEIGHT := 2.2
 const DEPTH := 0.3
-const NAMES := ["", "", "", "", "HEAT", "WIDTH", "REACH"]
+const NAMES := ["", "", "", "", "HEAT", "WIDTH", "REACH", ""]
 const GOOD_COLOR := Color(1.0, 0.74, 0.3)
 const BAD_COLOR := Color(0.86, 0.2, 0.13)
 
@@ -68,6 +69,10 @@ class Row:
 	var cost := 1.0
 	var crossed := false
 	var fade := 1.0
+	## Развилка: двое ворот с районами, срабатывает та, через которую проехала повозка.
+	var fork := false
+	## Ряды, поставленные близко (после босса), проявляются плавно: 0 → 1.
+	var shown := 1.0
 
 
 var game  # Game
@@ -107,7 +112,7 @@ static func is_good(kind: int) -> bool:
 
 
 static func is_upgrade(kind: int) -> bool:
-	return kind >= Kind.HEAT
+	return kind >= Kind.HEAT and kind <= Kind.REACH
 
 
 ## Какая награда из ящиков соответствует двери-улучшению.
@@ -137,6 +142,7 @@ static func text_of(kind: int, value: int) -> String:
 
 func spawn_row(level: int, z := Geo.SPAWN_Z) -> void:
 	var row := Row.new()
+	row.shown = 0.0 if z > Geo.SPAWN_Z + 10.0 else 1.0
 	row.node = Node3D.new()
 	row.node.position.z = z
 	add_child(row.node)
@@ -162,6 +168,33 @@ func spawn_row(level: int, z := Geo.SPAWN_Z) -> void:
 		row.doors.append(d)
 	rows.append(row)
 	_layout(row)
+	if row.shown < 1.0:
+		_set_alpha(row, 0.0)
+
+
+## Развилка: gates — [название района, особенность, цвет, рискованная ли].
+func spawn_fork(gates: Array, z: float) -> void:
+	var row := Row.new()
+	row.fork = true
+	row.shown = 0.0
+	row.node = Node3D.new()
+	row.node.position.z = z
+	add_child(row.node)
+	for g in gates:
+		var d := _make_door(row, Kind.ROUTE, 0, 1.0 / gates.size())
+		d.base_color = g[2]
+		d.material.set_shader_parameter("tint", Color(d.base_color, 0.5))
+		d.label.text = g[0]
+		d.label.modulate = g[2]
+		d.note = Style.label3d(64, Style.GOLD if g[3] else Style.TEXT)
+		d.note.text = g[1]
+		d.note.position.y = 0.45
+		row.node.add_child(d.note)
+		row.doors.append(d)
+	rows.append(row)
+	_layout(row)
+	if row.shown < 1.0:
+		_set_alpha(row, 0.0)
 
 
 func _make_door(row: Row, kind: int, value: int, share: float) -> Door:
@@ -197,6 +230,9 @@ func _make_door(row: Row, kind: int, value: int, share: float) -> Door:
 		row.node.add_child(d.icon)
 		d.label = Style.label3d(80, d.base_color)
 		d.label.position.y = 0.65
+	elif kind == Kind.ROUTE:
+		d.label = Style.label3d(110, d.base_color)
+		d.label.position.y = 1.25
 	else:
 		d.label = Style.label3d(210)
 		d.label.position.y = 1.1
@@ -324,7 +360,7 @@ func _layout(row: Row) -> void:
 ## Луч светит на двери ближайших рядов: каждая дверь получает свою долю луча.
 func apply_beam(beam: Beam, delta: float) -> void:
 	for row in rows:
-		if row.crossed:
+		if row.crossed or row.fork:
 			continue
 		var z: float = row.node.position.z
 		var span := beam.span_at(z)
@@ -435,23 +471,31 @@ func process(delta: float, speed: float) -> void:
 			if not row.crossed:
 				d.material.set_shader_parameter("bright", 1.0 + 0.7 * d.lit + 0.5 * d.charge)
 		_layout(row)
+		if row.shown < 1.0 and not row.crossed:
+			row.shown = minf(1.0, row.shown + delta * 1.5)
+			_set_alpha(row, row.shown)
 		if not row.crossed and row.node.position.z >= 0.0:
 			row.crossed = true
 			game.on_doors_crossed(row)
 		if row.crossed:
+			row.fade = minf(row.fade, row.shown)
 			row.fade = maxf(0.0, row.fade - delta * 2.2)
-			for d in row.doors:
-				d.material.set_shader_parameter("fade", row.fade)
-				d.label.modulate.a = row.fade
-				d.label.outline_modulate.a = row.fade
-				if d.icon:
-					d.icon.modulate.a = row.fade
-				if d.note:
-					d.note.modulate.a = row.fade
-					d.note.outline_modulate.a = row.fade
+			_set_alpha(row, row.fade)
 			if row.fade <= 0.0 or row.node.position.z > 10.0:
 				row.node.queue_free()
 				rows.remove_at(i)
+
+
+func _set_alpha(row: Row, a: float) -> void:
+	for d in row.doors:
+		d.material.set_shader_parameter("fade", a)
+		d.label.modulate.a = a
+		d.label.outline_modulate.a = a
+		if d.icon:
+			d.icon.modulate.a = a
+		if d.note:
+			d.note.modulate.a = a
+			d.note.outline_modulate.a = a
 
 
 ## Ближайший ряд, который ещё не прошёл через толпу, или null.

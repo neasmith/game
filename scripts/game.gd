@@ -10,8 +10,13 @@ extends Node3D
 ## Состояния: меню → забег → (пауза) → итоги → забег или меню.
 ## Сложность растёт волнами: волна длится balance.wave_length секунд, в конце
 ## каждой — передышка, каждая balance.boss_every-я кончается боссом.
-## Путь: четыре локации, каждая кончается своим боссом. Сожжён четвёртый —
-## маяк зажжён (победа), дальше дорога идёт без конца, на рекорд.
+## Путь: ночь — это сектор из четырёх этапов-районов, каждый кончается боссом
+## своего района. После босса — развилка: двое ворот на дороге, на каждых
+## район и его особенность (безопасная или рискованная с наградой); район в
+## секторе не повторяется. Сожжён четвёртый босс — маяк зажжён, игрок выбирает
+## проклятие следующей ночи (с наградой), и всё повторяется без конца.
+## У районов свои узоры стай, предметы у дороги и палитра (небо, туман, свет).
+## На дороге бывают события: туши с горами крыс, бочки с порохом, люки.
 ## Герой-фонарщик на повозке: +15% жара и «Вспышка» по кнопке.
 ## Перед забегом игрок выбирает линзу: она меняет форму луча.
 ## У волн есть характер: первые идут по плану, дальше — вперемешку.
@@ -27,14 +32,47 @@ const FLAVOR_NAMES := [
 	"", "Swarm", "Fat ones", "Lines", "Rams", "Jumpers", "Brood", "Pincers", "The wall",
 	"Zigzag", "Sweep", "Ambush", "Stampede",
 ]
-## Первая ночь: каждый район приносит свои узоры (по три волны на район),
-## чтобы игрок знакомился с ними по одному.
-const WAVE_PLAN := [
-	Flavor.MIXED, Flavor.SWARM, Flavor.LINES,
-	Flavor.CHARGE, Flavor.BROOD, Flavor.ZIGZAG,
-	Flavor.JUMP, Flavor.AMBUSH, Flavor.PINCER,
-	Flavor.SWEEP, Flavor.HEAVY, Flavor.STAMPEDE,
+## Узоры стай районов (по волне на узор). В первую ночь район приносит ровно
+## свои три, чтобы игрок знакомился с ними по одному; дальше — наполовину свои,
+## наполовину любые.
+const DISTRICT_PATTERNS := [
+	[Flavor.MIXED, Flavor.SWARM, Flavor.LINES],
+	[Flavor.CHARGE, Flavor.BROOD, Flavor.ZIGZAG],
+	[Flavor.JUMP, Flavor.AMBUSH, Flavor.PINCER],
+	[Flavor.SWEEP, Flavor.HEAVY, Flavor.STAMPEDE],
 ]
+## Цвет надписи района на воротах развилки.
+const DISTRICT_COLORS := [Color(1.0, 0.8, 0.45), Color(1.0, 0.6, 0.3), Color(0.5, 0.9, 0.78), Color(1.0, 0.45, 0.5)]
+## Особенности этапа (выбираются на развилке): id, название, правило, награда,
+## рискованная ли. На каждой развилке одна безопасная и одна рискованная.
+const TRAITS := [
+	["quiet", "Quiet streets", "Packs are 20% smaller", "", false],
+	["powder", "Powder stores", "Kegs on the road: light one to blow up the rats around it", "", false],
+	["rich", "Rich quarter", "Doors come more often, packs are a bit bigger", "", false],
+	["carrion", "Carrion", "Rats pile up on carcasses. Burn a heap before it reaches you", "gift", true],
+	["sewers", "Sewers", "Rats burst out of manholes. Light a lid to seal it", "gift", true],
+	["hungry", "Hungry rats", "Rats run 12% faster", "people", true],
+]
+const REWARD_SHORT := {"gift": "+gift", "people": "+people"}
+const REWARD_TEXT := {"gift": "Reward: a second gift after the boss", "people": "Reward: reinforcements now"}
+## Награды за выбор ночи: id, текст (%d — свечи).
+## Люди в наградах — по числу с дверей, а не доля толпы: доля толпы растит
+## толпу как снежный ком.
+const NIGHT_REWARDS := [["people", "Reinforcements now"], ["candles", "+%d candles"], ["heat", "Beam heat ×1.12"]]
+## Палитры районов: множитель неба (картинки, тумана и дымки вдали), оттенок
+## окружения, рассеянный свет и луна. Проклятия кладут поверх свой цвет.
+const PALETTES := [
+	{"sky": Color(1.0, 1.0, 1.0), "world": Color(1.0, 1.0, 1.0), "ambient": Color(0.68, 0.71, 0.86), "moon": Color(0.6, 0.74, 1.0)},
+	{"sky": Color(1.9, 0.85, 0.7), "world": Color(1.08, 0.97, 0.88), "ambient": Color(0.82, 0.7, 0.7), "moon": Color(1.0, 0.75, 0.55)},
+	{"sky": Color(0.8, 1.15, 0.85), "world": Color(0.88, 1.0, 0.95), "ambient": Color(0.6, 0.78, 0.76), "moon": Color(0.6, 0.95, 0.85)},
+	{"sky": Color(2.1, 0.62, 0.9), "world": Color(1.0, 0.9, 1.02), "ambient": Color(0.76, 0.62, 0.84), "moon": Color(0.9, 0.55, 0.85)},
+]
+const PALETTE_TIME := 2.5
+## Развилка встаёт на дороге здесь, перед ней — ряд наград за босса.
+const FORK_Z := -40.0
+const FORK_REWARD_Z := -24.0
+## События на дороге приходят примерно раз в столько секунд.
+const EVENT_INTERVAL := 9.0
 ## Ритм района: первая волна реже и мельче, третья (перед боссом) — гуще.
 const DISTRICT_PACE := [1.15, 1.0, 0.94]
 const DISTRICT_SIZE := [0.85, 1.0, 1.1]
@@ -60,13 +98,16 @@ const BOONS := [
 ]
 ## Проклятия ночей: после каждого маяка начинается новая ночь и добавляется
 ## одно проклятие (id, название, описание). Они копятся.
+## Проклятие игрок выбирает сам (из трёх, у каждого своя награда).
 const CURSES := [
-	["swift", "Swift rats", "Rats run 15% faster"],
+	["swift", "Blood moon", "Rats run 15% faster"],
 	["swarm", "Swarming", "Packs are 25% bigger"],
 	["fog", "Thick fog", "You see less of the road"],
-	["sparse", "Few doors", "Doors come less often"],
-	["armoured", "Armoured", "Fat rats join the packs"],
-	["restless", "Restless", "Rams and jumpers join the packs"],
+	["sparse", "Dark streets", "Doors come less often"],
+	["armoured", "Iron rats", "Fat rats join the packs"],
+	["restless", "Restless dead", "Rams and jumpers join the packs"],
+	["carrion", "Carrion night", "Carcasses everywhere: rats pile up on them"],
+	["sewers", "Overflowing sewers", "Manholes open in every district"],
 ]
 
 ## Локации пути и их боссы: название, подзаголовок при появлении.
@@ -111,8 +152,6 @@ var mode: int = Mode.LANES
 var bot_mode := false
 ## Бот задаёт уровень всех улучшений магазина; -1 — брать из сохранения.
 var bot_meta_level := -1
-## Бот включает рой (опыт «крыс вчетверо больше»).
-var bot_swarm := false
 ## Режим при запуске; -1 — последний выбранный игроком.
 var start_mode := -1
 
@@ -133,8 +172,6 @@ var upgrades_taken := 0
 ## Сколько людей забрали дошедшие крысы (и по видам крыс — для бота).
 var lost := 0
 var lost_by_kind := {}
-## Доля человека, которую уже «съели» мелкие крысы роя (забирают по четверти).
-var _breach_carry := 0.0
 var coins_earned := 0
 ## Дары этого забега.
 var fear_bonus := 1.0
@@ -148,11 +185,39 @@ var beacons := 0
 var curses: Array[String] = []
 ## Взятые дары (особые второй раз не предлагаются).
 var boons_taken: Array[String] = []
-## Множители от даров и проклятий.
+## Множители от даров, проклятий ночи и особенности этапа.
 var door_bonus := 1.0
 var enemy_speed_mult := 1.0
 var pack_mult := 1.0
 var door_interval_mult := 1.0
+var _night_speed := 1.0
+var _night_pack := 1.0
+var _night_doors := 1.0
+var _stage_speed := 1.0
+var _stage_pack := 1.0
+var _stage_doors := 1.0
+## Район этапа, пройденные районы сектора и особенность этапа.
+var district := 0
+var route: Array[int] = []
+var stage_trait := ""
+## Развилка впереди: варианты [район, особенность]; пока её не проехали,
+## следующая волна не начинается.
+var _fork: Array = []
+var _fork_pending := false
+## Сколько ещё даров дать после босса (награда рискованного этапа).
+var _extra_gift := 0
+## Свечи сверх обычных (награды за выбор ночи).
+var bonus_coins := 0
+## Что сейчас выбирают на экране даров: "gift" или "night".
+var _pick := "gift"
+var _nights: Array = []
+var _beacon_now := false
+var _event_timer := 0.0
+## Палитра: откуда и куда переходим, сколько прошло (0–1).
+var _palette_from := {}
+var _palette_to := {}
+var _palette_t := 1.0
+var _palette_now := {}
 ## Отложенные появления стай: [секунд осталось, Callable].
 var _later: Array = []
 var _after_boss := false
@@ -184,11 +249,13 @@ var _half_v := 0.7
 
 @onready var camera: Camera3D = $Camera
 @onready var world_env: WorldEnvironment = $WorldEnvironment
+@onready var moon: DirectionalLight3D = $Moon
 var squad: Squad
 var beam: Beam
 var enemies: Enemies
 var lanes: Lanes
 var doors: Doors
+var events: RoadEvents
 var scenery: Scenery
 var effects: Effects
 var sound: Sound
@@ -222,6 +289,9 @@ func _ready() -> void:
 	beam = Beam.new()
 	add_child(beam)
 	beam.setup()
+	events = RoadEvents.new()
+	add_child(events)
+	events.setup(self)
 	effects = Effects.new()
 	add_child(effects)
 	effects.setup(camera)
@@ -247,8 +317,6 @@ func _ready() -> void:
 	ui.menu_requested.connect(_on_menu)
 	ui.sound_toggled.connect(_on_sound_toggled)
 	ui.vibration_toggled.connect(_on_vibration_toggled)
-	ui.swarm_toggled.connect(_on_swarm_toggled)
-	ui.set_swarm(save.swarm)
 	ui.mode_selected.connect(_on_mode_selected)
 	ui.purchase_requested.connect(_on_purchase)
 	ui.boon_chosen.connect(_on_boon_chosen)
@@ -340,6 +408,7 @@ func enter_menu() -> void:
 	squad.running = false
 	squad.set_label_visible(false)
 	scenery.show_menu()
+	_set_palette(_palette_for(0, false), true)
 	ui.show_menu(_menu_info())
 	sound.set_muffled(true)
 
@@ -355,8 +424,6 @@ func start_run(seed_value := -1) -> void:
 		rng.randomize()
 	Engine.time_scale = 1.0
 	_clear_world()
-	enemies.set_swarm(save.swarm or bot_swarm)
-	_breach_carry = 0.0
 	_apply_meta()
 	squad.reset(_start_count())
 	squad.running = true
@@ -364,6 +431,16 @@ func start_run(seed_value := -1) -> void:
 	level = 0
 	phase = Phase.ACTIVE
 	phase_time = 0.0
+	district = 0
+	route = [0]
+	stage_trait = ""
+	_fork_pending = false
+	_extra_gift = 0
+	bonus_coins = 0
+	_pick = "gift"
+	_beacon_now = false
+	_event_timer = 14.0
+	night = 1
 	flavor = _wave_flavor(0)
 	elapsed = 0.0
 	distance = 0.0
@@ -381,9 +458,13 @@ func start_run(seed_value := -1) -> void:
 	curses.clear()
 	boons_taken.clear()
 	door_bonus = 1.0
-	enemy_speed_mult = 1.0
-	pack_mult = 1.0
-	door_interval_mult = 1.0
+	_night_speed = 1.0
+	_night_pack = 1.0
+	_night_doors = 1.0
+	_stage_speed = 1.0
+	_stage_pack = 1.0
+	_stage_doors = 1.0
+	_apply_mods()
 	_later.clear()
 	_after_boss = false
 	beam.far_heat = Beam.FAR_HEAT
@@ -405,6 +486,7 @@ func start_run(seed_value := -1) -> void:
 	_record_marker.visible = false
 	scenery.district = 0
 	scenery.start_run(_record_before)
+	_set_palette(_palette_for(0, false), true)
 	state = State.PLAYING
 	ui.show_hud(_record_before)
 	ui.set_width_available(balance.width_max_level > 0)
@@ -447,7 +529,7 @@ func _game_over() -> void:
 	squad.running = false
 	var meters := int(distance)
 	var record := meters > _record_before
-	coins_earned = Meta.coins_for(balance, distance, bosses, _meta_level("income"))
+	coins_earned = Meta.coins_for(balance, distance, bosses, _meta_level("income")) + bonus_coins
 	if not bot_mode:
 		save.runs += 1
 		save.total_kills += kills
@@ -479,6 +561,7 @@ func _show_results(data: Dictionary) -> void:
 
 func _clear_world() -> void:
 	enemies.reset()
+	events.reset()
 	lanes.reset()
 	doors.reset()
 	effects.reset()
@@ -510,6 +593,7 @@ func _process(delta: float) -> void:
 			squad.animate(dt)
 			beam.render(dt, false)
 			effects.process(dt, slow)
+	_update_palette(dt)
 	_update_camera(dt)
 
 
@@ -524,6 +608,8 @@ func _step(dt: float) -> void:
 	beam.update_from(squad)
 	beam.set_flash(flash_left / FLASH_TIME if flash_left > 0.0 else 0.0)
 	var beam_on := squad.count > 0
+	if mode == Mode.ROAD:
+		events.process(dt, speed, beam, beam_on)
 	enemies.process(dt, beam, beam_on)
 	if mode == Mode.LANES:
 		if beam_on:
@@ -576,7 +662,8 @@ func _director(dt: float) -> void:
 				else:
 					_set_phase(Phase.CALM)
 		Phase.CALM:
-			if phase_time >= balance.calm_length:
+			# Пока развилку не проехали, следующая волна ждёт.
+			if phase_time >= balance.calm_length and not _fork_pending:
 				_next_wave()
 		Phase.BOSS:
 			_group_timer -= dt
@@ -587,8 +674,9 @@ func _director(dt: float) -> void:
 				_set_phase(Phase.CALM)
 	if mode == Mode.LANES:
 		_side_events(dt)
-	else:
+	elif not _fork_pending:
 		_door_events(dt)
+		_road_events(dt)
 
 
 ## Отложенные стаи (зигзаг, засада): выпускаются, когда подходит их время.
@@ -643,23 +731,29 @@ func _next_wave() -> void:
 
 
 func _wave_flavor(wave: int) -> int:
-	if wave < WAVE_PLAN.size():
-		return WAVE_PLAN[wave]
+	var plan: Array = DISTRICT_PATTERNS[district]
+	if night == 1:
+		return plan[clampi(wave % balance.boss_every, 0, plan.size() - 1)]
 	var options: Array[int] = []
-	for f in Flavor.values():
-		if f != flavor:
-			options.append(f)
+	if rng.randf() < 0.5:
+		for f in plan:
+			if f != flavor:
+				options.append(f)
+	else:
+		for f in Flavor.values():
+			if f != flavor:
+				options.append(f)
 	return options[rng.randi_range(0, options.size() - 1)]
 
 
-## Какой босс ждёт в конце нынешней локации (каждую ночь — те же четыре).
+## Босс в конце этапа — босс его района.
 func _boss_type() -> int:
-	return bosses % BOSS_INFO.size()
+	return district
 
 
 func _location_text() -> String:
-	var i := bosses % LOCATIONS.size()
-	var text := "%s · %d/%d" % [LOCATIONS[i], i + 1, LOCATIONS.size()]
+	var stage := route.size() if mode == Mode.ROAD else bosses % LOCATIONS.size() + 1
+	var text := "%s · %d/%d" % [LOCATIONS[district], stage, LOCATIONS.size()]
 	if night > 1:
 		text = "Night %d · %s" % [night, text]
 	return text
@@ -946,6 +1040,100 @@ func _door_events(dt: float) -> void:
 	doors.spawn_row(level)
 
 
+# ---------- одна полоса: события на дороге ----------
+
+## Туши, бочки с порохом и люки. Особенность этапа и проклятия ночи делают
+## своё событие частым; во время босса приходят только бочки.
+func _road_events(dt: float) -> void:
+	_event_timer -= dt
+	if _event_timer > 0.0:
+		return
+	# Не ставить событие вплотную к ряду дверей или к другому событию.
+	for row in doors.rows:
+		if not row.crossed and row.node.position.z < Geo.SPAWN_Z + 9.0:
+			_event_timer = 0.5
+			return
+	if events.near(Geo.SPAWN_Z, 9.0):
+		_event_timer = 0.5
+		return
+	var boss_fight := phase == Phase.BOSS
+	var weights := [
+		0.0 if boss_fight or level < 1 else 1.0,
+		0.7,
+		0.0,
+	]
+	match stage_trait:
+		"carrion":
+			weights[0] = 0.0 if boss_fight else 4.0
+		"powder":
+			weights[1] = 4.0
+		"sewers":
+			weights[2] = 0.0 if boss_fight else 4.0
+	if curses.has("carrion") and not boss_fight:
+		weights[0] += 1.5
+	if curses.has("sewers") and not boss_fight:
+		weights[2] += 1.5
+	var themed := stage_trait in ["carrion", "powder", "sewers"]
+	_event_timer = EVENT_INTERVAL * (0.6 if themed else 1.0) * rng.randf_range(0.8, 1.25)
+	var total: float = weights[0] + weights[1] + weights[2]
+	var roll := rng.randf() * total
+	var x := rng.randf_range(-(Geo.ROAD_HALF - 1.3), Geo.ROAD_HALF - 1.3)
+	if roll < weights[0]:
+		var count := clampi(roundi(balance.group_size_at(level) * 0.55 * pack_mult), 12, Enemies.HEAP_SLOTS - 10)
+		events.spawn_carcass(x, count)
+	elif roll < weights[0] + weights[1]:
+		events.spawn_keg(x)
+	else:
+		events.spawn_manhole(x)
+
+
+## Лучу удалось задеть гору на туше — вспыхивает вся.
+func on_heap_lit(pos: Vector3) -> void:
+	effects.burst(pos, Style.FLAME, 30, 3.5, 0.15, 5.0, 0.8)
+	sound.play("ignite", 0.7)
+
+
+## Гору не сожгли — крысы срываются на толпу.
+func on_heap_rush(pos: Vector3) -> void:
+	effects.burst(pos, Style.ASH, 14, 3.0, 0.14, 2.0, 0.6)
+	sound.play("squeak", 0.6)
+	_vibrate(20)
+
+
+func on_keg_blast(pos: Vector3, radius: float, damage: float, burn_time: float) -> void:
+	enemies.blast(pos.x, pos.z, radius, damage, burn_time)
+	effects.burst(pos + Vector3(0.0, 0.6, 0.0), Style.FLAME, 56, 7.0, 0.2, 6.0, 0.9)
+	effects.burst(pos + Vector3(0.0, 0.4, 0.0), Color(0.3, 0.27, 0.26), 24, 3.0, 0.3, 3.0, 1.2)
+	effects.scorch(pos, radius * 0.6)
+	effects.shake(0.35)
+	sound.play("bomb", 1.1)
+	_vibrate(40)
+
+
+func on_manhole_sealed(pos: Vector3) -> void:
+	effects.burst(pos, Style.GOLD, 18, 2.5, 0.1, 3.0, 0.6)
+	effects.text("SEALED", pos + Vector3(0.0, 1.4, 0.0), Style.GOLD, 90, 1.0)
+	sound.play("crate_break", 1.3)
+
+
+## Крышка слетела: из люка лезет стая (пачками, пока люк едет к толпе).
+func on_manhole_open(x: float, z: float) -> void:
+	effects.burst(Vector3(x, 0.1, z), Color(0.4, 0.46, 0.42), 26, 3.0, 0.18, 4.0, 0.9)
+	sound.play("squeak", 0.7)
+	var count := clampi(roundi(balance.group_size_at(level) * 0.6 * pack_mult), 6, 34)
+	var batches := 5
+	var world := balance.world_speed_at(level)
+	for i in batches:
+		var delay := i * 0.22
+		_later.append([delay, _hatch_batch.bind(x, z + world * delay, ceili(float(count) / batches))])
+
+
+func _hatch_batch(x: float, z: float, count: int) -> void:
+	for i in count:
+		var k := Enemies.Kind.FAST if rng.randf() < 0.3 else Enemies.Kind.NORMAL
+		enemies.spawn(k, x + rng.randf_range(-0.45, 0.45), z + rng.randf_range(-0.3, 0.3), level)
+
+
 func on_door_unlocked(pos: Vector3) -> void:
 	effects.burst(pos + Vector3(0.0, 0.4, 0.0), Style.GOLD, 22, 4.0, 0.12, 5.0, 0.7)
 	sound.play("crate_break")
@@ -967,6 +1155,9 @@ func on_doors_crossed(row: Doors.Row) -> void:
 		if squad.cart_x < edges[i * 2 + 1]:
 			chosen = i
 			break
+	if row.fork:
+		_choose_road(chosen)
+		return
 	fractions[chosen] = 1.0
 	var total := squad.count
 	var change := 0
@@ -1028,30 +1219,19 @@ func on_doors_crossed(row: Doors.Row) -> void:
 
 # ---------- события от систем ----------
 
-## weight — доля обычной крысы (в рое мелкие — четверть): пищат реже.
-func on_enemy_killed(kind: int, pos: Vector3, size: float, ash: Color, weight := 1.0) -> void:
+func on_enemy_killed(kind: int, pos: Vector3, size: float, ash: Color) -> void:
 	kills += 1
 	effects.burn_death(pos, ash, size)
-	if weight >= 1.0 or rng.randf() < weight:
-		sound.play("squeak", rng.randf_range(0.9, 1.25) / (1.0 + size * 0.3))
+	sound.play("squeak", rng.randf_range(0.9, 1.25) / (1.0 + size * 0.3))
 	if kind == Enemies.Kind.BOSS:
 		_boss_defeated(pos)
 	elif kind == Enemies.Kind.TANK or kind == Enemies.Kind.SPAWNER:
 		effects.shake(0.1)
 
 
-## weight — доля обычной крысы: мелкие из роя забирают долю человека,
-## доли копятся, и каждый целый — минус один.
-func on_breach(kind: int, hp_left: float, pos: Vector3, size: float, ash: Color, weight := 1.0) -> void:
+func on_breach(kind: int, hp_left: float, pos: Vector3, size: float, ash: Color) -> void:
 	# Король считается так же, как все: почти сожжённый король оставляет шанс выжить.
 	var loss := maxi(1, ceili(hp_left / balance.soldier_value_at(level)))
-	if weight < 1.0:
-		_breach_carry += loss * weight
-		loss = floori(_breach_carry + 0.001)
-		_breach_carry -= loss
-		if loss == 0:
-			effects.burst(Vector3(pos.x, 0.0, Squad.FRONT_Z), ash, 3, 2.0, 0.1 * size, 3.0, 0.4)
-			return
 	if kind == Enemies.Kind.BOSS:
 		# Дошедший король — беда: забирает не меньше половины толпы.
 		loss = maxi(loss, ceili(squad.count * 0.5))
@@ -1131,7 +1311,8 @@ func _boss_defeated(pos: Vector3) -> void:
 	_after_boss = true
 	if mode == Mode.ROAD:
 		doors.reward_next = true
-	if mode == Mode.ROAD and bosses % LOCATIONS.size() == 0:
+	var sector_done := route.size() >= LOCATIONS.size() if mode == Mode.ROAD else false
+	if sector_done:
 		_light_beacon(pos)
 	else:
 		var subtitle := "Choose a gift"
@@ -1149,13 +1330,16 @@ func _boss_defeated(pos: Vector3) -> void:
 
 ## Три дара на выбор. Особые (меняют игру) берутся один раз, и хотя бы один
 ## особый в выборе есть, пока они не кончились. Бот выбирает сразу, игрок — на экране.
-func _offer_boons() -> void:
+func _offer_boons(second := false) -> void:
 	var special := []
 	var plain := []
 	for b in BOONS:
 		if b[0] == "width" and balance.width_max_level <= 0:
 			continue
 		if b[3] and boons_taken.has(b[0]):
+			continue
+		# Второй дар (награда этапа) — без людей: доля толпы растит её как снежный ком.
+		if second and b[0] == "people":
 			continue
 		if b[3]:
 			special.append(b)
@@ -1170,23 +1354,34 @@ func _offer_boons() -> void:
 	while _boons.size() < 3 and not rest.is_empty():
 		_boons.append(rest.pop_back())
 	_shuffle(_boons)
+	_pick = "gift"
 	if bot_mode:
 		# Бот берёт первое по своему списку из того, что выпало.
 		for want in ["blaze", "wildfire", "heat", "people", "afterburn", "searing", "reach", "torches", "width", "dread", "bold", "kindling"]:
 			for b in _boons:
 				if b[0] == want:
 					_take_boon(b[0])
-					_enter_location()
+					_after_gift()
 					return
 		return
 	state = State.PICK
 	squad.running = false
-	var done := bosses % LOCATIONS.size()
-	var title := ""
-	if done == 0:
-		done = LOCATIONS.size()
+	var done := route.size() if mode == Mode.ROAD else bosses % LOCATIONS.size()
+	var title := "%s IS CLEAR" % str(LOCATIONS[district]).to_upper()
+	if _beacon_now:
 		title = "THE BEACON IS LIT" if beacons <= 1 else "BEACON %d IS LIT" % beacons
-	get_tree().create_timer(0.8, true, false, true).timeout.connect(func(): ui.show_boons(_boons, LOCATIONS, done, mode == Mode.ROAD, title))
+	elif second:
+		title = "A SECOND GIFT"
+	var stops := _route_stops()
+	get_tree().create_timer(0.8, true, false, true).timeout.connect(func(): ui.show_boons(_boons, stops, done, mode == Mode.ROAD, title))
+
+
+## Путь сектора для экрана даров: пройденные районы, дальше — «?».
+func _route_stops() -> Array:
+	var stops := []
+	for i in LOCATIONS.size():
+		stops.append(LOCATIONS[route[i]] if i < route.size() else "?")
+	return stops
 
 
 func _shuffle(list: Array) -> void:
@@ -1198,14 +1393,252 @@ func _shuffle(list: Array) -> void:
 
 
 func _on_boon_chosen(index: int) -> void:
-	if state != State.PICK or index >= _boons.size():
+	if state != State.PICK:
+		return
+	if _pick == "night":
+		if index >= _nights.size():
+			return
+		_click()
+		ui.hide_boons()
+		_take_night(index)
+		_resume_after_pick()
+		return
+	if index >= _boons.size():
 		return
 	_click()
 	ui.hide_boons()
 	_take_boon(_boons[index][0])
+	_after_gift()
+
+
+## Дар взят: может быть, ещё один (награда этапа), после маяка — выбор ночи,
+## потом дорога дальше.
+func _after_gift() -> void:
+	if _extra_gift > 0:
+		_extra_gift -= 1
+		_offer_boons(true)
+		return
+	if _beacon_now:
+		_beacon_now = false
+		if _offer_nights():
+			return
+	_resume_after_pick()
+
+
+func _resume_after_pick() -> void:
 	state = State.PLAYING
 	squad.running = true
-	_enter_location()
+	if mode == Mode.ROAD:
+		_begin_fork()
+	else:
+		_enter_location()
+
+
+## Выбор ночи после маяка: три проклятия (из тех, что ещё не легли), у каждого
+## своя награда. Возвращает false, если проклятий больше нет.
+func _offer_nights() -> bool:
+	var left := []
+	for c in CURSES:
+		if not curses.has(c[0]):
+			left.append(c)
+	if left.is_empty():
+		return false
+	_shuffle(left)
+	var rewards := NIGHT_REWARDS.duplicate()
+	_shuffle(rewards)
+	_nights = []
+	var cards := []
+	for i in mini(3, left.size()):
+		var reward: Array = rewards[i % rewards.size()]
+		_nights.append([left[i][0], reward[0]])
+		var text: String = reward[1] % _night_candles() if reward[0] == "candles" else reward[1]
+		cards.append([left[i][0], left[i][1], "%s\n%s" % [left[i][2], text]])
+	_pick = "night"
+	if bot_mode:
+		_take_night(0)
+		return false
+	state = State.PICK
+	squad.running = false
+	get_tree().create_timer(0.3, true, false, true).timeout.connect(func(): ui.show_boons(cards, [], 0, false, "CHOOSE NIGHT %d" % night, "Its curse stays for the rest of the run. The reward is yours now"))
+	return true
+
+
+func _night_candles() -> int:
+	return 40 * night
+
+
+func _take_night(index: int) -> void:
+	var choice: Array = _nights[index]
+	if bot_mode and OS.get_environment("BOT_CAUSES") != "":
+		print("    night: %s, %s" % [choice[0], choice[1]])
+	_add_curse(choice[0])
+	match choice[1]:
+		"people":
+			_reinforce(3.0)
+		"candles":
+			bonus_coins += _night_candles()
+		"heat":
+			squad.bonus_heat *= 1.12
+	_pick = "gift"
+	sound.play("token")
+
+
+# ---------- развилки ----------
+
+## После босса на дорогу встают ряд наград и развилка: двое ворот, на каждых
+## район и особенность этапа (одна безопасная, одна рискованная с наградой).
+## Район в секторе не повторяется; последний этап сектора — один район, но
+## две особенности.
+func _begin_fork() -> void:
+	var new_sector := route.size() >= LOCATIONS.size()
+	var choices: Array[int] = []
+	for d in LOCATIONS.size():
+		if d != district and (new_sector or not route.has(d)):
+			choices.append(d)
+	_shuffle(choices)
+	var safe := []
+	var risky := []
+	for t in TRAITS:
+		(risky if t[4] else safe).append(t[0])
+	_shuffle(safe)
+	_shuffle(risky)
+	_fork = [[choices[0], safe[0]], [choices[1] if choices.size() > 1 else choices[0], risky[0]]]
+	_shuffle(_fork)
+	_fork_pending = true
+	_after_boss = false
+	doors.spawn_row(level, FORK_REWARD_Z)
+	var gates := []
+	for f in _fork:
+		var t := _trait_info(f[1])
+		var note: String = t[1]
+		if t[3] != "":
+			note += "  " + REWARD_SHORT[t[3]]
+		gates.append([str(LOCATIONS[f[0]]).replace("The ", "").to_upper(), note, DISTRICT_COLORS[f[0]], t[4]])
+	doors.spawn_fork(gates, FORK_Z)
+	ui.banner("CHOOSE YOUR ROAD", "Drive through a gate", Style.CANDLE, 1.6)
+
+
+func _trait_info(id: String) -> Array:
+	for t in TRAITS:
+		if t[0] == id:
+			return t
+	return ["", "", "", "", false]
+
+
+## Развилку проехали: новый этап в выбранном районе.
+func _choose_road(index: int) -> void:
+	var choice: Array = _fork[clampi(index, 0, _fork.size() - 1)]
+	_fork_pending = false
+	var new_sector := route.size() >= LOCATIONS.size()
+	if new_sector:
+		route = []
+	district = choice[0]
+	route.append(district)
+	stage_trait = choice[1]
+	if bot_mode and OS.get_environment("BOT_CAUSES") != "":
+		print("    stage: night %d, %s, %s, wave %d, crowd %d" % [night, LOCATIONS[district], stage_trait, level + 1, squad.count])
+	_enter_stage(new_sector)
+
+
+func _enter_stage(new_sector: bool) -> void:
+	scenery.district = district
+	_set_palette(_palette_for(district, true))
+	_stage_speed = 1.0
+	_stage_pack = 1.0
+	_stage_doors = 1.0
+	var t := _trait_info(stage_trait)
+	match stage_trait:
+		"quiet":
+			_stage_pack = 0.8
+		"rich":
+			_stage_doors = 0.7
+			_stage_pack = 1.15
+		"hungry":
+			_stage_speed = 1.12
+	match t[3]:
+		"gift":
+			_extra_gift = 1
+		"people":
+			_reinforce(2.5)
+	_apply_mods()
+	_door_timer = balance.door_interval * door_interval_mult * 0.5
+	_event_timer = minf(_event_timer, 3.0)
+	ui.set_location(_location_text())
+	var subtitle: String = "%s: %s" % [t[1], t[2]]
+	if t[3] != "":
+		subtitle += ". " + REWARD_TEXT[t[3]]
+	if new_sector and night > 1:
+		var curse := _curse_info(curses[-1]) if not curses.is_empty() else []
+		ui.banner("NIGHT %d" % night, ("%s: %s" % [curse[1], curse[2]]) if not curse.is_empty() else "", Style.BAD, 2.0)
+		_later.append([2.1, ui.banner.bind(LOCATIONS[district], subtitle, DISTRICT_COLORS[district], 2.2)])
+	else:
+		ui.banner(LOCATIONS[district], subtitle, DISTRICT_COLORS[district], 2.2)
+	sound.play("wave")
+
+
+## Подмога: столько людей, сколько дают doors хороших дверей сейчас.
+func _reinforce(doors_worth: float) -> void:
+	var gain := maxi(12, roundi(balance.door_add_at(level) * doors_worth))
+	squad.add(gain)
+	max_squad = maxi(max_squad, squad.count)
+	effects.text("+%d" % gain, Vector3(squad.cart_x, 2.9, squad.cart_z - 1.0), Style.GOOD, 140)
+
+
+## Множители: проклятия ночи × особенность этапа.
+func _apply_mods() -> void:
+	enemy_speed_mult = _night_speed * _stage_speed
+	pack_mult = _night_pack * _stage_pack
+	door_interval_mult = _night_doors * _stage_doors
+
+
+# ---------- палитра ----------
+
+func _palette_for(d: int, with_curses: bool) -> Dictionary:
+	var p: Dictionary = PALETTES[d].duplicate()
+	p["energy"] = 1.4
+	if with_curses:
+		if curses.has("swift"):
+			p["sky"] = (p["sky"] as Color) * Color(1.5, 0.65, 0.6)
+			p["moon"] = (p["moon"] as Color) * Color(1.0, 0.45, 0.4)
+		if curses.has("restless"):
+			p["sky"] = (p["sky"] as Color) * Color(0.75, 1.25, 0.85)
+		if curses.has("sparse"):
+			p["energy"] = float(p["energy"]) * 0.8
+	return p
+
+
+func _set_palette(p: Dictionary, instant := false) -> void:
+	_palette_from = _palette_now.duplicate() if not _palette_now.is_empty() and not instant else p
+	_palette_to = p
+	_palette_t = 1.0 if instant else 0.0
+	_apply_palette(p if instant else _palette_from)
+
+
+func _update_palette(dt: float) -> void:
+	if _palette_t >= 1.0:
+		return
+	_palette_t = minf(1.0, _palette_t + dt / PALETTE_TIME)
+	var k := smoothstep(0.0, 1.0, _palette_t)
+	var p := {}
+	for key in _palette_to:
+		p[key] = lerp(_palette_from[key], _palette_to[key], k)
+	_apply_palette(p)
+
+
+func _apply_palette(p: Dictionary) -> void:
+	_palette_now = p
+	var sky: Color = p.sky
+	var world: Color = p.world
+	RenderingServer.global_shader_parameter_set("sky_tint", Vector4(sky.r, sky.g, sky.b, 1.0))
+	RenderingServer.global_shader_parameter_set("world_tint", Vector4(world.r, world.g, world.b, 1.0))
+	if world_env and world_env.environment:
+		var env := world_env.environment
+		env.background_color = Scenery.SKY_TOP * sky
+		env.fog_light_color = Scenery.HAZE * sky
+		env.ambient_light_color = p.ambient
+		env.ambient_light_energy = p.energy
+	if moon:
+		moon.light_color = p.moon
 
 
 func _take_boon(id: String) -> void:
@@ -1244,12 +1677,13 @@ func _take_boon(id: String) -> void:
 	sound.play("token")
 
 
-## Новая локация после босса: название на экране; в начале новой ночи — её проклятие.
+## «Три полосы»: районы идут по порядку, без развилок.
 func _enter_location() -> void:
+	district = bosses % LOCATIONS.size()
 	ui.set_location(_location_text())
 	if mode != Mode.ROAD:
 		return
-	var i := bosses % LOCATIONS.size()
+	var i := district
 	scenery.district = i
 	if i == 0 and night > 1:
 		var curse: Array = _curse_info(curses[-1]) if not curses.is_empty() and curses.size() == night - 1 else []
@@ -1272,7 +1706,7 @@ func _light_beacon(pos: Vector3) -> void:
 	beacon_lit = true
 	beacons += 1
 	night += 1
-	_add_curse()
+	_beacon_now = true
 	ui.banner("THE BEACON IS LIT!" if beacons == 1 else "BEACON %d IS LIT!" % beacons, "Night %d begins" % night, Style.GOLD, 2.2)
 	ui.flash(Style.GOLD, 0.7)
 	effects.burst(pos + Vector3(0.0, 1.0, 0.0), Style.GOLD, 90, 9.0, 0.18, 10.0, 1.4)
@@ -1284,25 +1718,21 @@ func _light_beacon(pos: Vector3) -> void:
 		save.save()
 
 
-## Новое проклятие ночи — случайное из тех, что ещё не легли.
-func _add_curse() -> void:
-	var left := []
-	for c in CURSES:
-		if not curses.has(c[0]):
-			left.append(c[0])
-	if left.is_empty():
+## Проклятие ночи (его выбрал игрок). Остаётся до конца забега.
+func _add_curse(id: String) -> void:
+	if curses.has(id):
 		return
-	var id: String = left[rng.randi_range(0, left.size() - 1)]
 	curses.append(id)
 	match id:
 		"swift":
-			enemy_speed_mult *= 1.15
+			_night_speed *= 1.15
 		"swarm":
-			pack_mult *= 1.25
+			_night_pack *= 1.25
 		"fog":
 			_set_fog(true)
 		"sparse":
-			door_interval_mult *= 1.35
+			_night_doors *= 1.35
+	_apply_mods()
 
 
 ## Проклятие «Thick fog»: туман подходит ближе.
@@ -1325,7 +1755,7 @@ func _apply_lens() -> void:
 func _hero_step(dt: float) -> void:
 	flash_left = maxf(0.0, flash_left - dt)
 	flash_cooldown = maxf(0.0, flash_cooldown - dt)
-	if bot_mode and flash_cooldown <= 0.0 and enemies.n > 40 * enemies.swarm:
+	if bot_mode and flash_cooldown <= 0.0 and enemies.n > 40:
 		use_flash()
 	ui.set_flash(flash_cooldown, flash_left > 0.0)
 
@@ -1601,11 +2031,6 @@ func _on_sound_toggled(on: bool) -> void:
 
 func _on_vibration_toggled(on: bool) -> void:
 	save.vibration = on
-	save.save()
-
-
-func _on_swarm_toggled(on: bool) -> void:
-	save.swarm = on
 	save.save()
 	_click()
 	_vibrate(30)

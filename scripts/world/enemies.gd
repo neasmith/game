@@ -28,18 +28,9 @@ extends Node3D
 
 enum Kind { NORMAL, FAST, TANK, BOSS, JUMPER, CHARGER, SPAWNER }
 
-## Крыс на экране до стольки (толпа облегчена ради них); в рое — вчетверо больше.
-const CAPACITY := 1400
+## Крыс на экране до стольки (толпа облегчена ради них).
+const CAPACITY := 1600
 const STRIDE := 20
-## Опыт «рой» (переключатель в настройках): мелкие стайные крысы (обычная,
-## быстрая, прыгун) появляются по SWARM штук вместо одной, ростом SWARM_SIZE.
-## Жизнь у каждой та же: луч жжёт всех на своём месте сразу, и место очищается
-## так же быстро. Дошедшая до толпы забирает в SWARM раз меньше людей.
-## Четвёрка встаёт кучкой вокруг места одной крысы (SWARM_SPREAD — в длинах вида).
-const SWARM := 4
-const SWARM_SIZE := 0.6
-const SWARM_SPREAD := 0.1
-const SWARM_KINDS := [true, true, false, false, true, false, false]
 
 ## Свойства по видам — в порядке Kind.
 const HP_MULT := [1.0, 0.5, 6.0, 1.0, 1.6, 2.4, 5.0]
@@ -117,13 +108,25 @@ const TORCH_SHARE := 0.8
 ## Сетка для поиска соседей (пожар): клетка 1 м.
 const GRID_COLS := 10
 const GRID_ROWS := 110
+## Кучи на тушах. Туша едет по дороге; мелкие крысы рядом (ближе HEAP_JOIN_R)
+## сбегаются к ней и лезут горой: место в куче — по «спирали подсолнуха»,
+## в середине выше (до HEAP_H). Гору можно сжечь целиком: стоит лучу задеть
+## кого-то на ней, загорается вся (HEAP_FIRE жара даже вне луча). Не сожгли —
+## дорожные события срывают её на толпу, и крысы бегут быстрее (HEAP_RUSH).
+const MAX_BAITS := 4
+const HEAP_SLOTS := 44
+const HEAP_H := 1.1
+const HEAP_R := 1.9
+const HEAP_JOIN_R := 2.6
+const HEAP_RUN := 4.0
+const HEAP_FIRE := 0.6
+const HEAP_RUSH := 1.35
+const HEAP_KINDS := [true, true, false, false, true, false, false]
 
 var game  # Game
 var balance: Balance
 
 var n := 0
-## 1 — как обычно, SWARM — рой (включает игра в начале забега).
-var swarm := 1
 var capacity := 0
 var kind := PackedInt32Array()
 var px := PackedFloat32Array()
@@ -137,8 +140,24 @@ var burn := PackedFloat32Array()
 var flash := PackedFloat32Array()
 var timer := PackedFloat32Array()
 var dead := PackedByteArray()
-## Длина каждой крысы, м (SCALE вида; в рое мелкие — меньше).
+## Длина каждой крысы, м.
 var rat_size := PackedFloat32Array()
+## На какой туше крыса сидит (-1 — ни на какой) и её место в куче.
+var feed := PackedInt32Array()
+var feed_slot := PackedInt32Array()
+## Туши: есть ли, где, сколько мест в куче занято, горит ли, сколько на ней живых.
+var bait_on := PackedByteArray()
+var bait_x := PackedFloat32Array()
+var bait_z := PackedFloat32Array()
+var bait_used := PackedInt32Array()
+var bait_fire := PackedByteArray()
+var bait_live := PackedInt32Array()
+var _baits := 0
+var _slot_dx := PackedFloat32Array()
+var _slot_dz := PackedFloat32Array()
+var _slot_h := PackedFloat32Array()
+## Запись крысы в сетках изменена кучей (поворот, бег) — вернуть, когда слезет.
+var _dirty := PackedByteArray()
 ## Высота, на которую крыса забралась на других (плавно догоняет нужную).
 var lift := PackedFloat32Array()
 ## Номер босса в массивах или -1 и какой он (см. BOSS_SCALE).
@@ -172,15 +191,6 @@ var _fill_buf := PackedFloat32Array()
 var _fill_eye_buf := PackedFloat32Array()
 var _carpet_buf := PackedFloat32Array()
 var _cells := PackedInt32Array()
-## Клетка куч и их число: в рое клетка мельче, под размер крыс.
-var _pile_cell := PILE_CELL
-var _pile_cols := PILE_COLS
-var _pile_rows := PILE_ROWS
-## Сетки крыс: обычная и упрощённая для роя (крыс вчетверо больше).
-var _rat_mesh: Mesh
-var _rat_mesh_lo: Mesh
-var _fill_mesh: Mesh
-var _fill_mesh_lo: Mesh
 var _body_buf := PackedFloat32Array()
 var _eye_buf := PackedFloat32Array()
 var _fire_buf := PackedFloat32Array()
@@ -215,11 +225,9 @@ func setup(game_ref, balance_ref: Balance) -> void:
 	carpet_node.multimesh = _carpet
 	carpet_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(carpet_node)
-	_rat_mesh = Models.mesh_with(Models.RAT, Models.RAT_SHADER)
-	_fill_mesh = Models.rat_fillers_mesh(Models.RAT_SMALL)
-	_fill = _make_multimesh(_fill_mesh)
+	_fill = _make_multimesh(Models.rat_fillers_mesh())
 	_fill_eyes = _make_multimesh(Models.rat_eyes_mesh(true))
-	_body = _make_multimesh(_rat_mesh)
+	_body = _make_multimesh(Models.mesh_with(Models.RAT, Models.RAT_SHADER))
 	_eyes = _make_multimesh(Models.rat_eyes_mesh())
 	var flame := QuadMesh.new()
 	flame.size = Vector2(1.0, 1.0)
@@ -227,11 +235,26 @@ func setup(game_ref, balance_ref: Balance) -> void:
 	flame.material = Models.shader_material(Models.FLAME_SHADER, null)
 	_fire = _make_multimesh(flame)
 	_build_cultist()
-	set_swarm(false)
+	_cells.resize(PILE_COLS * PILE_ROWS)
+	_set_capacity(CAPACITY)
+	bait_on.resize(MAX_BAITS)
+	bait_x.resize(MAX_BAITS)
+	bait_z.resize(MAX_BAITS)
+	bait_used.resize(MAX_BAITS)
+	bait_fire.resize(MAX_BAITS)
+	bait_live.resize(MAX_BAITS)
+	_slot_dx.resize(HEAP_SLOTS)
+	_slot_dz.resize(HEAP_SLOTS)
+	_slot_h.resize(HEAP_SLOTS)
+	for i in HEAP_SLOTS:
+		var r := 0.26 * sqrt(i + 0.5)
+		var a := i * 2.39996323
+		_slot_dx[i] = r * cos(a)
+		_slot_dz[i] = r * sin(a) * 0.9
+		_slot_h[i] = HEAP_H * pow(clampf(1.0 - r / HEAP_R, 0.0, 1.0), 0.8)
 
 
-## Размер массивов и MultiMesh под столько крыс (меняется, только когда
-## включают или выключают рой — в начале забега).
+## Размер массивов и MultiMesh под столько крыс.
 func _set_capacity(cap: int) -> void:
 	if cap == capacity:
 		return
@@ -252,6 +275,9 @@ func _set_capacity(cap: int) -> void:
 	lift.resize(cap)
 	fire_left.resize(cap)
 	rat_size.resize(cap)
+	feed.resize(cap)
+	feed_slot.resize(cap)
+	_dirty.resize(cap)
 	_grid_next.resize(cap)
 	_fill_buf.resize(cap * STRIDE)
 	_fill_eye_buf.resize(cap * STRIDE)
@@ -262,22 +288,6 @@ func _set_capacity(cap: int) -> void:
 	for multimesh in [_body, _eyes, _fire, _fill, _fill_eyes, _carpet]:
 		multimesh.instance_count = cap
 		multimesh.visible_instance_count = 0
-
-
-## Включает или выключает рой; вызывать до появления крыс (в начале забега).
-func set_swarm(on: bool) -> void:
-	swarm = SWARM if on else 1
-	_set_capacity(CAPACITY * swarm)
-	var cell := PILE_CELL * (SWARM_SIZE if on else 1.0)
-	_pile_cell = cell
-	_pile_cols = ceili(PILE_COLS * PILE_CELL / cell)
-	_pile_rows = ceili(PILE_ROWS * PILE_CELL / cell)
-	_cells.resize(_pile_cols * _pile_rows)
-	if on and _rat_mesh_lo == null:
-		_rat_mesh_lo = Models.mesh_with(Models.RAT_LO, Models.RAT_SHADER)
-		_fill_mesh_lo = Models.rat_fillers_mesh(Models.RAT_LO)
-	_body.mesh = _rat_mesh_lo if on else _rat_mesh
-	_fill.mesh = _fill_mesh_lo if on else _fill_mesh
 
 
 ## Король и культист.
@@ -368,6 +378,8 @@ func reset() -> void:
 	_king.visible_instance_count = 0
 	spawned_hp = 0.0
 	burning = 0
+	bait_on.fill(0)
+	_baits = 0
 	_body.visible_instance_count = 0
 	_eyes.visible_instance_count = 0
 	_fire.visible_instance_count = 0
@@ -383,25 +395,8 @@ static func half_length(k: int) -> float:
 # ---------- появление ----------
 
 ## hp_scale — доля обычной жизни (детёныши толстяков и короля слабее).
-## В рое мелкие стайные появляются кучкой по SWARM; возвращает первую.
 func spawn(k: int, x: float, z: float, level: int, hp_scale := 1.0, min_hp := 0.0) -> int:
-	if swarm <= 1 or not SWARM_KINDS[k]:
-		return _spawn_one(k, x, z, level, hp_scale, min_hp, SCALE[k])
-	var first := -1
-	var step: float = SCALE[k] * SWARM_SPREAD
-	var turn: float = game.rng.randf() * TAU
-	for s in swarm:
-		var r := step * sqrt(s + 0.5)
-		var a: float = turn + s * 2.39996323
-		var i := _spawn_one(k, x + r * cos(a), z + r * sin(a) * 1.3, level, hp_scale, min_hp, SCALE[k] * SWARM_SIZE)
-		if first < 0:
-			first = i
-	return first
-
-
-## Сколько людей стоит дошедшая крыса этого вида (в рое мелкие — долю).
-func breach_weight(k: int) -> float:
-	return 1.0 / swarm if SWARM_KINDS[k] else 1.0
+	return _spawn_one(k, x, z, level, hp_scale, min_hp, SCALE[k])
 
 
 func _spawn_one(k: int, x: float, z: float, level: int, hp_scale: float, min_hp: float, length: float) -> int:
@@ -414,6 +409,8 @@ func _spawn_one(k: int, x: float, z: float, level: int, hp_scale: float, min_hp:
 	x = clampf(x, -field + half_w, field - half_w) if half_w < field else 0.0
 	kind[i] = k
 	rat_size[i] = length
+	feed[i] = -1
+	_dirty[i] = 0
 	px[i] = x
 	base_x[i] = x
 	pz[i] = z
@@ -438,7 +435,7 @@ func _spawn_one(k: int, x: float, z: float, level: int, hp_scale: float, min_hp:
 		ram_state = Ram.WALK
 		ram_time = 0.0
 	else:
-		spawned_hp += life * breach_weight(k)
+		spawned_hp += life
 	_write_static(i)
 	return i
 
@@ -460,7 +457,7 @@ func _kill(j: int, split: bool) -> void:
 	if j == boss:
 		boss = -1
 		_ram_strip.visible = false
-	game.on_enemy_killed(k, pos, rat_size[j], ASH_COLORS[k], breach_weight(k))
+	game.on_enemy_killed(k, pos, rat_size[j], ASH_COLORS[k])
 	if not split:
 		return
 	match k:
@@ -492,6 +489,9 @@ func process(delta: float, beam: Beam, beam_on: bool) -> void:
 	var beam_far: float = beam.start_z - beam.reach
 	var breach_z: float = Squad.BREACH_Z
 	var ram_j := boss if boss >= 0 and boss_type == 2 else -1
+	var world: float = balance.world_speed_at(game.level)
+	if _baits > 0:
+		bait_live.fill(0)
 	for j in total:
 		if dead[j]:
 			continue
@@ -520,11 +520,41 @@ func process(delta: float, beam: Beam, beam_on: bool) -> void:
 		if torches and pz[j] > TORCH_Z:
 			dps += base_heat * TORCH_SHARE
 			burn[j] = maxf(burn[j], 0.8)
+		var fb := feed[j]
+		if fb >= 0:
+			# Гора горит целиком, стоит лучу задеть хоть кого-то на ней.
+			if lit:
+				bait_fire[fb] = 1
+			if bait_fire[fb]:
+				dps += base_heat * HEAP_FIRE
+				burn[j] = maxf(burn[j], 0.85)
 		if dps > 0.0:
 			hp[j] -= dps * delta
 			if hp[j] <= 0.0:
 				_kill(j, true)
 				continue
+		if fb >= 0:
+			# Едет вместе с тушей и пробирается на своё место в куче.
+			bait_live[fb] += 1
+			var tx := bait_x[fb] + _slot_dx[feed_slot[j]]
+			var tz := bait_z[fb] + _slot_dz[feed_slot[j]]
+			pz[j] += world * delta
+			var dx := tx - px[j]
+			var dz := tz - pz[j]
+			var d := sqrt(dx * dx + dz * dz)
+			var run := HEAP_RUN * delta
+			if d > run:
+				px[j] += dx / d * run
+				pz[j] += dz / d * run
+			else:
+				px[j] = tx
+				pz[j] = tz
+			base_x[j] = px[j]
+			if flash[j] > 0.0:
+				flash[j] = maxf(0.0, flash[j] - delta)
+			continue
+		if _baits > 0 and HEAP_KINDS[k]:
+			_try_join(j)
 		var step := speed[j]
 		if lit and not shielded:
 			step *= FEAR[k] * (fear_bonus if k != Kind.CHARGER else 1.0)
@@ -559,8 +589,87 @@ func process(delta: float, beam: Beam, beam_on: bool) -> void:
 			dead[j] = 1
 			if j == boss:
 				boss = -1
-			game.on_breach(k, hp[j], Vector3(px[j], 0.0, pz[j]), rat_size[j], ASH_COLORS[k], breach_weight(k))
+			game.on_breach(k, hp[j], Vector3(px[j], 0.0, pz[j]), rat_size[j], ASH_COLORS[k])
 	_render_ram()
+
+
+## Мелкая крыса рядом с тушей, где есть место, бежит в кучу.
+func _try_join(j: int) -> void:
+	for b in MAX_BAITS:
+		if bait_on[b] == 0 or bait_fire[b] or bait_used[b] >= HEAP_SLOTS:
+			continue
+		var dx := px[j] - bait_x[b]
+		var dz := pz[j] - bait_z[b]
+		if dx * dx + dz * dz < HEAP_JOIN_R * HEAP_JOIN_R:
+			feed[j] = b
+			feed_slot[j] = bait_used[b]
+			bait_used[b] += 1
+			return
+
+
+# ---------- туши ----------
+
+## Новая туша на дороге; возвращает её номер или -1, если все заняты.
+func add_bait(x: float, z: float) -> int:
+	for b in MAX_BAITS:
+		if bait_on[b] == 0:
+			bait_on[b] = 1
+			bait_x[b] = x
+			bait_z[b] = z
+			bait_used[b] = 0
+			bait_fire[b] = 0
+			bait_live[b] = 0
+			_baits += 1
+			return b
+	return -1
+
+
+func move_bait(b: int, x: float, z: float) -> void:
+	bait_x[b] = x
+	bait_z[b] = z
+
+
+## Сразу посадить на тушу count крыс (гора уже собрана, когда туша выходит из тумана).
+func fill_bait(b: int, count: int, level: int, fast_share := 0.2) -> void:
+	for s in mini(count, HEAP_SLOTS - bait_used[b]):
+		var slot := bait_used[b]
+		var k := Kind.FAST if game.rng.randf() < fast_share else Kind.NORMAL
+		var i := spawn(k, bait_x[b] + _slot_dx[slot], bait_z[b] + _slot_dz[slot], level)
+		if i < 0:
+			return
+		feed[i] = b
+		feed_slot[i] = slot
+		lift[i] = _slot_h[slot]
+		bait_used[b] += 1
+
+
+## Гора срывается: все слезают и бегут на толпу быстрее. Туша больше не манит.
+func release_bait(b: int) -> void:
+	if bait_on[b] == 0:
+		return
+	bait_on[b] = 0
+	_baits -= 1
+	for j in n:
+		if feed[j] == b:
+			feed[j] = -1
+			base_x[j] = px[j]
+			speed[j] *= HEAP_RUSH
+
+
+## Взрыв: все в радиусе получают урон (босс — треть) и горят ещё burn_time секунд.
+func blast(x: float, z: float, radius: float, damage: float, burn_time: float) -> void:
+	for j in n:
+		if dead[j]:
+			continue
+		var dx := px[j] - x
+		var dz := pz[j] - z
+		if dx * dx + dz * dz > radius * radius:
+			continue
+		fire_left[j] = maxf(fire_left[j], burn_time)
+		burn[j] = 1.0
+		hp[j] -= damage * (0.3 if kind[j] == Kind.BOSS else 1.0)
+		if hp[j] <= 0.0:
+			_kill(j, true)
 
 
 ## Поведение босса своего вида; возвращает множитель скорости.
@@ -721,6 +830,9 @@ func _move(from: int, to: int) -> void:
 	lift[to] = lift[from]
 	fire_left[to] = fire_left[from]
 	rat_size[to] = rat_size[from]
+	feed[to] = feed[from]
+	feed_slot[to] = feed_slot[from]
+	_dirty[to] = _dirty[from]
 	_move_slot(from, to)
 
 
@@ -745,11 +857,28 @@ func render(delta := 1.0 / 60.0) -> void:
 			size = BOSS_SCALE[boss_type]
 			_render_boss(j, size, glow)
 			king_shown = true
+		elif feed[j] >= 0:
+			# На туше: своё место в горе, мордой к середине, лапы почти не бегут.
+			var fb := feed[j]
+			var to_x := bait_x[fb] - x
+			var to_z := bait_z[fb] - z
+			var yaw := atan2(to_x, to_z) if to_x * to_x + to_z * to_z > 0.01 else phase[j]
+			lift[j] = move_toward(lift[j], _slot_h[feed_slot[j]], delta * 2.5)
+			var fill: bool = WITH_FILLERS[k]
+			_shape(b, size, size * 0.9, size, yaw, fill)
+			_run(b, 0.3, fill)
+			_dirty[j] = 1
+			_place(j, b, x, lift[j], z, 0.0, glow, fill)
 		else:
+			if _dirty[j]:
+				var fill: bool = WITH_FILLERS[k]
+				_shape(b, size, size, size, 0.0, fill)
+				_run(b, 0.5 if k == Kind.SPAWNER else 1.0, fill)
+				_dirty[j] = 0
 			# Куча: каждая следующая крыса в клетке лезет на предыдущих.
-			var cx := clampi(int((x + Geo.ROAD_HALF) / _pile_cell), 0, _pile_cols - 1)
-			var cz := clampi(int(-z / _pile_cell), 0, _pile_rows - 1)
-			var c := cz * _pile_cols + cx
+			var cx := clampi(int((x + Geo.ROAD_HALF) / PILE_CELL), 0, PILE_COLS - 1)
+			var cz := clampi(int(-z / PILE_CELL), 0, PILE_ROWS - 1)
+			var c := cz * PILE_COLS + cx
 			var layer := mini(_cells[c], PILE_LAYERS)
 			_cells[c] += 1
 			lift[j] = move_toward(lift[j], layer * 0.3 * size, delta * 2.5)
@@ -777,25 +906,7 @@ func render(delta := 1.0 / 60.0) -> void:
 					else:
 						_shape(b, size, size, size, 0.0, false)
 						_run(b, 1.0, false)
-			var y := hop + lift[j]
-			_body_buf[b + 3] = x
-			_body_buf[b + 7] = y
-			_body_buf[b + 11] = z
-			_body_buf[b + 18] = burn[j]
-			_body_buf[b + 19] = glow
-			_eye_buf[b + 3] = x
-			_eye_buf[b + 7] = y
-			_eye_buf[b + 11] = z
-			if WITH_FILLERS[k]:
-				# Массовка стоит на земле, даже если сама крыса на куче.
-				_fill_buf[b + 3] = x
-				_fill_buf[b + 7] = hop
-				_fill_buf[b + 11] = z
-				_fill_buf[b + 18] = burn[j]
-				_fill_buf[b + 19] = glow
-				_fill_eye_buf[b + 3] = x
-				_fill_eye_buf[b + 7] = hop
-				_fill_eye_buf[b + 11] = z
+			_place(j, b, x, hop + lift[j], z, hop, glow, WITH_FILLERS[k])
 		var cb := j * 12
 		_carpet_buf[cb + 3] = x
 		_carpet_buf[cb + 11] = z - size * 0.15
@@ -830,6 +941,28 @@ func render(delta := 1.0 / 60.0) -> void:
 	if king_shown:
 		_king.buffer = _king_buf
 	_render_cultist()
+
+
+## Положение, жар и свечение крысы в слоте b. Массовка стоит на высоте ground,
+## даже если сама крыса на куче.
+func _place(j: int, b: int, x: float, y: float, z: float, ground: float, glow: float, fill: bool) -> void:
+	_body_buf[b + 3] = x
+	_body_buf[b + 7] = y
+	_body_buf[b + 11] = z
+	_body_buf[b + 18] = burn[j]
+	_body_buf[b + 19] = glow
+	_eye_buf[b + 3] = x
+	_eye_buf[b + 7] = y
+	_eye_buf[b + 11] = z
+	if fill:
+		_fill_buf[b + 3] = x
+		_fill_buf[b + 7] = ground
+		_fill_buf[b + 11] = z
+		_fill_buf[b + 18] = burn[j]
+		_fill_buf[b + 19] = glow
+		_fill_eye_buf[b + 3] = x
+		_fill_eye_buf[b + 7] = ground
+		_fill_eye_buf[b + 11] = z
 
 
 ## Король, матка или таран — своей моделью (MultiMesh на одного).

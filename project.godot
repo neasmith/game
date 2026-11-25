@@ -52,3 +52,11 @@ beam_c={
 "type": "vec4",
 "value": Vector4(1, 0.45, 0.13, 0)
 }
+world_tint={
+"type": "vec4",
+"value": Vector4(1, 1, 1, 1)
+}
+sky_tint={
+"type": "vec4",
+"value": Vector4(1, 1, 1, 1)
+}

@@ -104,8 +104,6 @@ func _make_game(packed: PackedScene, overrides: Array) -> Game:
 			road = pair[1] == "road"
 		elif pair[0] == "meta":
 			game.bot_meta_level = int(pair[1])
-		elif pair[0] == "swarm":
-			game.bot_swarm = pair[1] == "1"
 		else:
 			pairs.append(pair)
 	var target := road_balance if road else lanes_balance

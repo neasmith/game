@@ -103,6 +103,7 @@ uniform float scroll = 0.0;
 uniform float lanes_on = 1.0;
 uniform float wall_x = 1.8;
 uniform float road_half = 3.6;
+global uniform vec4 world_tint;
 varying vec3 wpos;
 
 float hash(vec2 p) {
@@ -128,7 +129,7 @@ void vertex() {
 
 void fragment() {
 	vec2 p = vec2(wpos.x, wpos.z - scroll) / tile;
-	vec3 col = texture(albedo_tex, p).rgb;
+	vec3 col = texture(albedo_tex, p).rgb * world_tint.rgb;
 	// Крупные светлые и тёмные пятна прячут повтор картинки (период — 8 картинок,
 	// как у сдвига scroll).
 	col *= 0.86 + 0.26 * noise(p * 0.5, 4.0);
@@ -159,6 +160,7 @@ render_mode cull_back;
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float tile = 6.0;
 uniform float scroll = 0.0;
+global uniform vec4 world_tint;
 varying vec3 wpos;
 
 void vertex() {
@@ -166,7 +168,7 @@ void vertex() {
 }
 
 void fragment() {
-	vec3 col = texture(albedo_tex, vec2(wpos.x, wpos.z - scroll) / tile).rgb * 0.85;
+	vec3 col = texture(albedo_tex, vec2(wpos.x, wpos.z - scroll) / tile).rgb * 0.85 * world_tint.rgb;
 	float rim;
 	float lit = beam_mask(wpos, rim);
 	ALBEDO = col * (1.0 - 0.55 * lit);
@@ -185,6 +187,7 @@ render_mode cull_back;
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float tile = 1.4;
 uniform float scroll = 0.0;
+global uniform vec4 world_tint;
 varying vec3 wpos;
 varying vec3 wnormal;
 
@@ -200,7 +203,7 @@ void fragment() {
 	} else {
 		p = vec2(wpos.z - scroll, -wpos.y);
 	}
-	ALBEDO = texture(albedo_tex, p / tile).rgb;
+	ALBEDO = texture(albedo_tex, p / tile).rgb * world_tint.rgb;
 	ROUGHNESS = 0.95;
 	SPECULAR = 0.0;
 	float rim;
@@ -220,6 +223,7 @@ uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic;
 // 0 — модель не светится (солома, дерево), 1 — светятся окна и фонари.
 uniform float glow = 1.0;
 instance uniform float lamp_on = 1.0;
+global uniform vec4 world_tint;
 varying vec3 wpos;
 varying float v_lit;
 
@@ -232,7 +236,8 @@ void fragment() {
 	vec3 tex = texture(albedo_tex, UV).rgb;
 	float glass = glow * smoothstep(0.6, 0.82, tex.r) * smoothstep(0.38, 0.6, tex.g) * (1.0 - smoothstep(0.42, 0.66, tex.b));
 	float on = v_lit * lamp_on;
-	ALBEDO = mix(tex, vec3(0.05, 0.055, 0.08), glass * (1.0 - on));
+	// Оттенок района не трогает горящее стекло.
+	ALBEDO = mix(tex * mix(world_tint.rgb, vec3(1.0), glass), vec3(0.05, 0.055, 0.08), glass * (1.0 - on));
 	ROUGHNESS = 0.95;
 	SPECULAR = 0.0;
 	float rim;
@@ -248,10 +253,13 @@ render_mode unshaded, fog_disabled, cull_disabled, shadows_disabled;
 
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_disable;
 uniform vec3 sky_top : source_color = vec3(0.067, 0.124, 0.256);
+// Цвет района (и проклятия ночи): умножает небо, туман и дымку вдали вместе,
+// поэтому шов между картинкой и туманом не появляется.
+global uniform vec4 sky_tint;
 
 void fragment() {
 	vec3 c = texture(albedo_tex, UV).rgb;
-	ALBEDO = mix(c, sky_top, smoothstep(0.04, 0.0, UV.y));
+	ALBEDO = mix(c, sky_top, smoothstep(0.04, 0.0, UV.y)) * sky_tint.rgb;
 }
 """
 
@@ -267,6 +275,8 @@ uniform vec3 haze : source_color = vec3(0.11, 0.335, 0.469);
 uniform float haze_low = 0.85;
 uniform float haze_high = 0.4;
 uniform float haze_height = 28.0;
+global uniform vec4 sky_tint;
+global uniform vec4 world_tint;
 varying vec3 wpos;
 
 void vertex() {
@@ -280,7 +290,7 @@ void fragment() {
 	// Свет сверху-сбоку от луны: крыши и правые стены чуть светлее.
 	float lit = 0.55 + 0.2 * step(0.3, dot(NORMAL, normalize((VIEW_MATRIX * vec4(0.4, 0.8, 0.3, 0.0)).xyz)));
 	float k = mix(haze_low, haze_high, clamp(wpos.y / haze_height, 0.0, 1.0));
-	vec3 col = mix(tex * lit, haze, k);
+	vec3 col = mix(tex * lit * world_tint.rgb, haze * sky_tint.rgb, k);
 	col += vec3(1.0, 0.62, 0.25) * warm * 1.8 + vec3(1.0, 0.16, 0.08) * red * 1.4;
 	ALBEDO = col;
 }
@@ -383,6 +393,18 @@ func _build_meshes() -> void:
 		_meshes[key] = mesh
 	for key in ["wall", "fence", "graves"]:
 		((_meshes[key] as Mesh).surface_get_material(0) as ShaderMaterial).set_shader_parameter("glow", 0.0)
+
+
+## Сетка предмета окружения по ключу (бочки, телега…) — для событий на дороге.
+func prop_mesh(key: String) -> Mesh:
+	return _meshes[key]
+
+
+## Модель в стиле окружения (тот же шейдер: луч, оттенок района), не светится.
+func model_mesh(path: String) -> Mesh:
+	var mesh: Mesh = Models.mesh_with(path, PROP_SHADER.replace("#BEAM", Beam.GLSL))
+	(mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("glow", 0.0)
+	return mesh
 
 
 # ---------- неподвижное ----------

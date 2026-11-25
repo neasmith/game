@@ -10,7 +10,6 @@ signal restart_requested
 signal menu_requested
 signal sound_toggled(on: bool)
 signal vibration_toggled(on: bool)
-signal swarm_toggled(on: bool)
 signal mode_selected(mode: int)
 signal purchase_requested(item_id: String)
 signal shop_opened
@@ -101,9 +100,8 @@ var _sound_buttons: Array[Button] = []
 var _vibration_buttons: Array[Button] = []
 var _sound_on := true
 var _vibration_on := true
-## Опыт «рой» в настройках.
-var _swarm_button: Button
-var _swarm_on := false
+const GIFT_SUBTITLE := "Choose a gift. It lasts until the end of this run"
+var _boon_sub: Label
 
 
 func setup() -> void:
@@ -323,18 +321,6 @@ func _set_vibration(on: bool, notify: bool) -> void:
 func set_toggles(sound_on: bool, vibration_on: bool) -> void:
 	_set_sound(sound_on, false)
 	_set_vibration(vibration_on, false)
-
-
-func set_swarm(on: bool) -> void:
-	_set_swarm(on, false)
-
-
-func _set_swarm(on: bool, notify: bool) -> void:
-	_swarm_on = on
-	_swarm_button.text = "SWARM X4: " + ("ON" if on else "OFF")
-	_swarm_button.modulate = Color.WHITE if on else Color(1, 1, 1, 0.75)
-	if notify:
-		swarm_toggled.emit(on)
 
 
 func _center_column(top_anchor: float, separation := 28) -> VBoxContainer:
@@ -730,20 +716,14 @@ func _text(text: String, size: int, color := Style.TEXT) -> Label:
 	return label
 
 
-## Настройки: звук, вибрация и опыт «рой».
+## Настройки: звук и вибрация; остальное — потом.
 func _build_settings() -> Control:
 	var parts := _overlay("SETTINGS")
 	var column: VBoxContainer = parts[1]
 	column.add_child(_toggle_row())
 	column.add_child(_text("Sound · Vibration", 36, Style.MUTED))
 	column.add_child(_spacer(10))
-	_swarm_button = _button("", false)
-	_swarm_button.custom_minimum_size = Vector2(560, 120)
-	_swarm_button.add_theme_font_size_override("font_size", 46)
-	_swarm_button.pressed.connect(func(): _set_swarm(not _swarm_on, true))
-	column.add_child(_centered(_swarm_button))
-	column.add_child(_text("Experiment: four times more rats, smaller ones.\nSame difficulty. Works from the next run.", 34, Style.MUTED))
-	_set_swarm(false, false)
+	column.add_child(_text("More settings are coming soon.", 40))
 	column.add_child(_back_button(func(): return _settings_screen))
 	return parts[0]
 
@@ -983,9 +963,12 @@ func _build_boons() -> Control:
 	_boon_title = _label("CHOOSE A GIFT", 96, true, Style.CANDLE)
 	_boon_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(_boon_title)
-	var sub := _label("Choose a gift. It lasts until the end of this run", 40, false, Style.MUTED, 0)
+	var sub := _label(GIFT_SUBTITLE, 40, false, Style.MUTED, 0)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sub.custom_minimum_size = Vector2(900, 0)
 	column.add_child(sub)
+	_boon_sub = sub
 	column.add_child(_spacer(20))
 	for i in 3:
 		var button := _button("", true)
@@ -998,9 +981,11 @@ func _build_boons() -> Control:
 	return root
 
 
-## boons: [[id, название, описание], ...]; locations — названия локаций пути,
-## done — сколько пройдено, journey — показывать ли путь.
-func show_boons(boons: Array, locations: Array = [], done := 0, journey := false, title := "") -> void:
+## boons: [[id, название, описание], ...]; locations — названия этапов пути,
+## done — сколько пройдено, journey — показывать ли путь. Тот же экран выбирает
+## и ночь после маяка (свои заголовок и подзаголовок).
+func show_boons(boons: Array, locations: Array = [], done := 0, journey := false, title := "", subtitle := "") -> void:
+	_boon_sub.text = subtitle if subtitle != "" else GIFT_SUBTITLE
 	for child in _boon_map.get_children():
 		child.queue_free()
 	_boon_map.visible = journey

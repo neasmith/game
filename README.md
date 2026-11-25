@@ -2,7 +2,7 @@
 
 A night town overrun by rats. The last townsfolk haul a lantern cart down the cobbled road, and its beam is their only weapon: every rat it lights catches fire. You drag the crowd left and right to steer the cart and its beam. The more people pull the cart, the hotter and longer the beam.
 
-The main mode is a **journey**: four districts, each ending with its own monster, and a beacon at the end. Light it and the road goes on for a record. A shop between runs, no ads. "Lamplighters" is a working title.
+The main mode is an endless **journey** of nights. A night is four districts, each ending with its own monster, and a beacon at the end. After every boss the road forks: you pick the next district and its twist. After every beacon you pick the curse of the next night. A shop between runs, no ads. "Lamplighters" is a working title.
 
 > This is the `experiment/full-game` branch: a complete version built end to end as an experiment. The `main` branch holds the step-by-step prototype.
 
@@ -24,8 +24,11 @@ The main mode is a **journey**: four districts, each ending with its own monster
 - **The lens is chosen on the Cart screen** and stays until you change it: Clear (balanced), Wide (0.65× reach, 1.6× width, 1.25× heat — holds the road up close) or Focus (1.45× reach, 0.55× width, 0.85× heat — reaches far but must be steered). About a third of hordes walk along a wall, so a narrow beam has to move.
 - **Rats fear the light:** inside the beam they slow down (chargers don't care, the king barely does).
 - **The crowd powers the lantern.** Heat grows with the square root of the crowd, reach and width grow a little too. Upgrades add **Heat**, **Reach** and **Width**, and you can see them on the road: the beam gets longer, wider and whiter.
-- **The journey:** The Outskirts, The Market, The Graveyard, The Cathedral. Each district is three waves and ends with its own boss: **the Rat King** (huge and tough; hordes flank you while you burn him), **the Brood Mother** (slow, keeps birthing fast rats until she burns), **the Gravebreaker** (a tombstone on his head shields him from the beam; he picks the cart's lane, the lane glows red, and a moment later he charges down it — whoever is still in it dies; step aside and he slams into the road, stunned, and burns twice as hot) and **the Plague Cultist** (inside his aura the beam is weaker and rats stop fearing the light).
-- **Nights.** Burn the fourth boss and the beacon is lit — and the next night begins: the same four districts again, now with a **curse** that stays for the rest of the run (Swift rats, Swarming, Thick fog, Few doors, Armoured, Restless; one more each night). There is always a short goal ahead: the next beacon.
+- **The journey:** four districts — The Outskirts, The Market, The Graveyard, The Cathedral. Each district is three waves and ends with its own boss: **the Rat King** (huge and tough; hordes flank you while you burn him), **the Brood Mother** (slow, keeps birthing fast rats until she burns), **the Gravebreaker** (a tombstone on his head shields him from the beam; he picks the cart's lane, the lane glows red, and a moment later he charges down it — whoever is still in it dies; step aside and he slams into the road, stunned, and burns twice as hot) and **the Plague Cultist** (inside his aura the beam is weaker and rats stop fearing the light).
+- **Forks.** The first night starts in the Outskirts. After every boss a reward row and then a **fork** come down the road: two gates, each showing a district and its twist. Drive through one. A district does not repeat within a night, so the last stage of a night offers one district with two twists. One twist is safe — **Quiet streets** (packs 20% smaller), **Powder stores** (kegs on the road), **Rich quarter** (doors more often, packs a bit bigger) — and one is risky with a reward: **Carrion** (carcass heaps; a second gift after the boss), **Sewers** (manholes; a second gift), **Hungry rats** (rats 12% faster; reinforcements at once).
+- **Nights.** Burn the fourth boss of a night and the beacon is lit. You pick the next night's **curse** from three, each with a reward (reinforcements, candles or beam heat ×1.12). Curses stay for the rest of the run: Blood moon (rats 15% faster, red sky), Swarming, Thick fog, Dark streets (fewer doors, darker), Iron rats (fat rats in packs), Restless dead (rams and jumpers in packs, green sky), Carrion night, Overflowing sewers. There is always a short goal ahead: the next beacon.
+- **Every district has its own palette** (sky, fog, light, a tint on the road and houses), its props and its boss. In the first night it brings exactly its three patterns; later, half of the waves are its own patterns and half are any. Curses lay their colour on top.
+- **Road events.** **Carcasses:** small rats nearby run to a carcass and climb it into a heap up to a metre high. Touch anyone on the heap with the beam and the whole heap catches fire. Leave it, and 10 m from you it breaks loose and rushes the crowd faster than normal. **Powder kegs:** light one for about half a second, a short fuse, and everything within 2.6 m burns (an orange glow on the road shows the reach). **Manholes:** the lid rattles and steams as it comes closer; 15 m away it flies off and a pack climbs out — unless you lit the lid first, which welds it shut. Events come about every 9 seconds, much more often in a district with the matching twist; during a boss only kegs come.
 - **Pacing:** in each district the first wave is lighter and the third, before the boss, is the densest. After every boss there is a breather.
 - **After each boss you choose one of three gifts** for the rest of the run. Plain gifts can be taken again: Blazing lens (heat ×1.35), Long lens (+4 m), Wide lens (+0.6 m, road only), Reinforcements (+35% people), Dread light (rats in the beam 30% slower), Kindling (doors light twice as fast). **Special gifts change how you play**, are taken once, and every choice has at least one: Wildfire (a rat that burns to death sets its neighbours on fire), Slow burn (rats keep burning for 2 s after the beam), Torch wall (the crowd's torches burn rats that come close), Searing reach (the far end of the beam burns as hot as the near end), Crowd of fire (heat grows much faster with the crowd), Bold doors (good doors ×1.6, heat ×0.85). Two or three of them make a build, so runs differ. A boss who reaches the crowd takes at least half of it.
 - **Rats come in hordes**, hundreds at a time, packed so tight they climb over each other into heaps. Far away in the dark you only see a dark mass and its eyes.
@@ -55,11 +58,10 @@ The walls are low, so the beam shines over them. Standing at a wall you can burn
 
 - **Normal; fast** (small, zigzags); **fat** (pops into three); **jumper** (creeps, then leaps); **charger** (rushes when close, red-hot, fearless); **brood mother** (big, drops fast rats as she walks); and the **Rat King**, a giant rat, at the end of every third wave.
 - Burning rats char, catch fire and throw sparks; a burned rat flares, leaves ash and a glowing scorch mark on the stones.
-- **Waves are patterns.** In the first night each district brings its own: the Outskirts — Mixed, Swarm, Lines; the Market — Rams, Brood, Zigzag (three packs in turn, left and right); the Graveyard — Jumpers, Ambush (dust rises over a wall, then a pack leaps out close to you), Pincers; the Cathedral — Sweep (a diagonal line across the road), Fat ones, Stampede (a wide wave of fast rats). After that, all patterns (and The wall) are shuffled.
+- **Waves are patterns.** Each district has its own: the Outskirts — Mixed, Swarm, Lines; the Market — Rams, Brood, Zigzag (three packs in turn, left and right); the Graveyard — Jumpers, Ambush (dust rises over a wall, then a pack leaps out close to you), Pincers; the Cathedral — Sweep (a diagonal line across the road), Fat ones, Stampede (a wide wave of fast rats). The order of districts is up to the player.
 - **Difficulty comes from patterns, not just health.** In the first night rats get 33% tougher per wave; after it only 15%. Instead, a second pack more and more often follows from the other side of the road, and night curses pile up. Losing should come from mistakes, not from a wall.
 - Hordes grow every wave; rats get 4% faster per wave (up to a cap). Lines start narrow and widen with the waves. Special rats stay few: each is dangerous on its own.
 - A rat that gets through takes people by the health it has left (at least one).
-- **Swarm ×4 (experiment, Settings).** Normal, fast and jumping rats come four at a time instead of one, at 0.6 of the size, from the next run. Each keeps full health (the beam burns everyone on a spot at once, so a spot clears just as fast) and takes only a quarter of a person when it gets through. Up to 5,600 rats on screen; in this mode rats use a 300-triangle model. The bot finds it about as hard as normal play.
 
 ## The look
 
@@ -67,7 +69,7 @@ The walls are low, so the beam shines over them. Standing at a wall you can burn
 - **Bosses:** the Rat King, the Brood Mother and the Gravebreaker have their own models (about 3–4k triangles, no skeleton; legs and tail move in the rat shader); the Plague Cultist is a rigged model that really walks (skeletal animation; only one on screen).
 - **Doors are stone gates:** good doors have wooden leaves, bad ones a portcullis. The opening glows in the door's colour and stays see-through, so rats behind a gate stay visible.
 - **The cart** has a lit lantern in front, the driver's bench in the middle and a push bar at the back. The lamplighter is a rigged model playing a sitting loop. The cart rocks faster with a bigger crowd (only for the look; the road speed is the difficulty and does not change).
-- **Menu:** Hero, Cart and Shop screens, a gear for Settings (sound, vibration, the Swarm ×4 experiment). The frozen Three lanes mode is a small button at the bottom.
+- **Menu:** Hero, Cart and Shop screens, a gear for Settings (sound, vibration; more to come). The frozen Three lanes mode is a small button at the bottom.
 - **Toon style:** thick black outlines and flat light in two or three steps, like a cartoon. Colours follow the "road" concept: purple-grey stones, teal-blue night, orange lamp light.
 - **Night town:** a cobbled road between low stone walls, street lamps standing on the walls, half-timbered houses with lit windows behind them, graveyards behind iron fences, dead trees.
 - **Each district looks different:** haystacks, farm carts and wells in the Outskirts; market stalls and barrels in the Market; crypts and weeping angels among the graves in the Graveyard; saints with lanterns and candle shrines near the Cathedral.
@@ -118,7 +120,8 @@ scripts/world/models.gd   loads the models; shaders for people, rats, eyes, flam
 scripts/world/squad.gd    the crowd and the cart: formation, haulers, beam strength, upgrades
 scripts/world/beam.gd     the lantern beam: shape, heat, door charging, lighting
 scripts/world/enemies.gd  rats and the Rat King: hordes, fear of light, burning, rendering
-scripts/world/doors.gd    rows of stained-glass doors (one road)
+scripts/world/doors.gd    rows of gates and the fork (one road)
+scripts/world/road_events.gd  carcasses with rat heaps, powder kegs, manholes (one road)
 scripts/world/lanes.gd    chapels and upgrade chests (three lanes)
 scripts/world/scenery.gd  road, walls, lamps to the record, houses, graveyards, district props, the far cathedral and sky
 scripts/world/toon.gd     toon light and the black outline
@@ -161,7 +164,7 @@ godot --headless --path . -s tools/models/vat_res.gd -- out/townsman_vat.bin res
 
 For Meshy models that are already light, `slim.py in.glb out.glb 256 --height 1.0` keeps the geometry (and the skeleton, without `--height`), drops normal and roughness maps, shrinks the colour texture and puts the model on the ground. `--width W` and `--length L` size it by the other axes, `--yaw DEG` turns it to face +z first, `--stretch sx,sy,sz` squashes or stretches it at the end.
 
-For models that are already light, `reduce.py in.glb out.glb 1600` simplifies and keeps the original UVs and normals (the low rat for the swarm: `reduce.py rat_meshy.glb rat_meshy_lo.glb 300`; below 300 it loses a leg). Needs `trimesh`, `meshoptimizer`, `xatlas`, `scipy`, `Pillow`.
+For models that are already light, `reduce.py in.glb out.glb 1600` simplifies and keeps the original UVs and normals. Needs `trimesh`, `meshoptimizer`, `xatlas`, `scipy`, `Pillow`.
 
 Scenery props from Meshy (about 15k triangles each) go through both: `reduce.py` (it stops early where UV seams block it, which is fine), then `slim.py` with the real size in metres (people are 1 m tall):
 
@@ -181,7 +184,7 @@ godot --headless --fixed-fps 30 --path . --script tools/balance_bot.gd -- idle,f
 godot --headless --fixed-fps 30 --path . --script tools/balance_bot.gd -- human,smart 6 mode=road meta=5
 ```
 
-`mode=road` picks the one-road mode, `meta=N` sets every shop upgrade to level N, `swarm=1` turns on Swarm ×4, and any balance number can be overridden: `enemy_hp_growth=1.4`.
+`mode=road` picks the one-road mode, `meta=N` sets every shop upgrade to level N, and any balance number can be overridden: `enemy_hp_growth=1.4`. The bot takes whichever fork gate comes first (so its route is random) and the first night card.
 
 Median life, 6 runs each (19.11.2026):
 
@@ -198,9 +201,9 @@ Losses now build up over the last two minutes of a run instead of hitting a wall
 
 **25.11.2026, patterns and nights** (road, shop 0, 6 runs). The first night is about as hard as before; after it there is no wall any more. `human`: 2 of 6 runs reach the third night (wave 28, ~12 minutes), the rest fall in the Graveyard (waves 8–9: ambush and pincers). `smart`: most runs end in the first night, one reaches wave 25. Late runs end when a boss gets through, not from a sudden jump in rat health. Set `BOT_CAUSES=1` to print, for each run, the wave it ended on and the people lost by rat kind.
 
-**25.11.2026, Swarm ×4** (road, shop 0, `human`, the same 4 seeds). Normal: waves 28, 9, 9, 28. Swarm: 36, 8, 26, 8. About as hard; early deaths come one wave sooner, long runs go further (late on the 5,600 cap holds back new rats).
+**25.11.2026, forks and road events** (road, shop 0, `human`, 6 runs): waves 9, 9, 36, 6, 9, 36. Two runs last the full 15 minutes into the third night, three fall at wave 9, one at wave 6 (the Graveyard with Carrion as its second stage). Rewards that add people are sized by the doors, not as a share of the crowd: a share made one run snowball to 11,000 people. Late in long runs the 1,600-rat cap holds back new rats.
 
-**Speed.** Rats are drawn from fixed slots: colour, size and phase are written once when a rat appears, and each frame only position, heat and what moves for its kind. On this machine (no rendering) rats cost per frame: 1,400 — about 3.5 ms (was 8.7); 5,600 in the swarm — about 13 ms. `godot --headless --path . --script tools/perf_probe.gd -- 5600 1` measures it.
+**Speed.** Rats are drawn from fixed slots: colour, size and phase are written once when a rat appears, and each frame only position, heat and what moves for its kind. On this machine (no rendering) 1,400 rats cost about 3.5 ms a frame (was 8.7). `godot --headless --path . --script tools/perf_probe.gd -- 1400` measures it.
 
 `trace` prints a single run wave by wave: crowd, heat, reach, width, pressure, rats burned, people lost by rat kind, upgrades:
 
