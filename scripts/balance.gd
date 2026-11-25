@@ -73,10 +73,10 @@ extends Resource
 ## Числа на дверях после hp_knee растут на эту долю за волну (не во сколько-то
 ## раз — иначе толпа растёт быстрее крыс).
 @export var door_late_growth := 0.04
-@export var enemy_speed := 6.0
+@export var enemy_speed := 7.0
 ## На сколько за волну растёт скорость крыс (0.04 = +4%) и её предел.
-@export var enemy_speed_growth := 0.04
-@export var enemy_speed_max := 1.8
+@export var enemy_speed_growth := 0.045
+@export var enemy_speed_max := 2.0
 ## Пауза между стаями в первой волне, её предел и на сколько она короче с каждой волной.
 @export var group_interval := 1.6
 @export var group_interval_min := 0.9
@@ -142,10 +142,10 @@ extends Resource
 
 @export_group("Темп")
 ## Скорость, с которой мир едет на толпу, м/с. Она же — скорость счёта дистанции.
-@export var world_speed := 6.0
+@export var world_speed := 7.0
 ## На сколько за волну растёт скорость мира и её предел.
-@export var world_speed_growth := 0.03
-@export var world_speed_max := 1.5
+@export var world_speed_growth := 0.035
+@export var world_speed_max := 1.7
 ## Пауза между событиями на боковых полосах.
 @export var side_event_interval := 3.6
 

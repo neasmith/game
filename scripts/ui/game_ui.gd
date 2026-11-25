@@ -102,6 +102,12 @@ var _sound_on := true
 var _vibration_on := true
 const GIFT_SUBTITLE := "Choose a gift. It lasts until the end of this run"
 var _boon_sub: Label
+## Карточки веток развилки (вверху, на фоне неба).
+var _fork_box: HBoxContainer
+var _fork_cards: Array[PanelContainer] = []
+var _fork_titles: Array[Label] = []
+var _fork_texts: Array[Label] = []
+var _fork_rewards: Array[Label] = []
 
 
 func setup() -> void:
@@ -463,7 +469,81 @@ func _build_hud() -> Control:
 	_hint.add_child(_hint_label)
 	_hint.visible = false
 	root.add_child(_hint)
+
+	# Развилка: карточки веток слева направо, выбранная (где едет повозка) ярче.
+	_fork_box = HBoxContainer.new()
+	_fork_box.anchor_left = 0.0
+	_fork_box.anchor_right = 1.0
+	_fork_box.offset_left = 24
+	_fork_box.offset_right = -24
+	_fork_box.offset_top = 330 + _safe_top
+	_fork_box.offset_bottom = 330 + _safe_top + 300
+	_fork_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	_fork_box.add_theme_constant_override("separation", 18)
+	_fork_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for i in 3:
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", _panel_style(34))
+		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var column := VBoxContainer.new()
+		column.add_theme_constant_override("separation", 4)
+		column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(column)
+		var title := _label("", 54)
+		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		column.add_child(title)
+		var text := _label("", 34, false, Style.TEXT, 0)
+		text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		column.add_child(text)
+		var reward := _label("", 34, false, Style.GOLD, 0)
+		reward.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		reward.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		column.add_child(reward)
+		_fork_box.add_child(card)
+		_fork_cards.append(card)
+		_fork_titles.append(title)
+		_fork_texts.append(text)
+		_fork_rewards.append(reward)
+	_fork_box.visible = false
+	root.add_child(_fork_box)
 	return root
+
+
+## cards: [{title, color, text, reward}] слева направо (2 или 3).
+func show_fork(cards: Array) -> void:
+	var width := 500.0 if cards.size() <= 2 else 330.0
+	for i in _fork_cards.size():
+		var on := i < cards.size()
+		_fork_cards[i].visible = on
+		if not on:
+			continue
+		var c: Dictionary = cards[i]
+		_fork_cards[i].custom_minimum_size = Vector2(width, 0)
+		for label in [_fork_titles[i], _fork_texts[i], _fork_rewards[i]]:
+			label.custom_minimum_size = Vector2(width - 70.0, 0)
+		_fork_titles[i].text = c.title
+		_fork_titles[i].label_settings.font_color = c.color
+		_fork_texts[i].text = c.text
+		_fork_rewards[i].text = c.reward
+		_fork_rewards[i].visible = c.reward != ""
+		_fork_cards[i].modulate = Color(1, 1, 1, 0.6)
+	_fork_box.visible = true
+	_fork_box.modulate.a = 0.0
+	create_tween().tween_property(_fork_box, "modulate:a", 1.0, 0.3)
+
+
+## Подсветить ветку, в которую едет повозка.
+func set_fork_pick(index: int) -> void:
+	for i in _fork_cards.size():
+		_fork_cards[i].modulate = Color(1, 1, 1, 1.0) if i == index else Color(0.7, 0.7, 0.75, 0.6)
+		_fork_cards[i].scale = Vector2.ONE
+
+
+func hide_fork() -> void:
+	if _fork_box.visible:
+		create_tween().tween_property(_fork_box, "modulate:a", 0.0, 0.3).finished.connect(func(): _fork_box.visible = false)
 
 
 func set_distance(meters: int) -> void:
@@ -1137,6 +1217,7 @@ func show_hud(best: int) -> void:
 	set_upgrades([0, 0, 0])
 	set_boss(false)
 	hide_hint()
+	_fork_box.visible = false
 
 
 func show_pause() -> void:

@@ -9,7 +9,7 @@ const PATH := "user://save.cfg"
 const LEGACY_NAMES := ["Последний огонь", "Squad vs Slime"]
 ## Версия баланса. Когда баланс меняется так, что старые рекорды ничего не значат,
 ## число растёт, и рекорды обнуляются. Настройки, монеты и покупки остаются.
-const BALANCE_VERSION := 7
+const BALANCE_VERSION := 8
 const MODES := ["lanes", "road"]
 
 ## Рекорд дистанции по режимам.

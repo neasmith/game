@@ -40,6 +40,24 @@ const BELT_TO := -66.0
 
 const HOUSE_1 := "res://assets/models/env_house_1.glb"
 const HOUSE_2 := "res://assets/models/env_house_2.glb"
+## Новые дома Матвея (лицом к +z, как предметы): путь, ширина фасада вдоль
+## дороги и глубина от дороги, м.
+const HOUSES_NEW := {
+	"house_3": ["res://assets/models/env_house_3.glb", 2.3, 2.6],
+	"house_4": ["res://assets/models/env_house_4.glb", 4.6, 3.6],
+	"house_5": ["res://assets/models/env_house_5.glb", 2.4, 2.5],
+	"house_6": ["res://assets/models/env_house_6.glb", 4.4, 3.4],
+	"house_7": ["res://assets/models/env_house_7.glb", 3.5, 2.6],
+	"house_8": ["res://assets/models/env_house_8.glb", 4.0, 3.4],
+}
+## Какие дома стоят в каждом районе: Предместье — хижины и сгоревшие дома,
+## Рынок — лавки и фахверк, Кладбище — башни и руины, Собор — высокие дома.
+const DISTRICT_HOUSES := [
+	["house_1", "house_2", "house_4", "house_4", "house_7"],
+	["house_8", "house_8", "house_5", "house_3", "house_1"],
+	["house_7", "house_6", "house_4", "house_2", "house_7"],
+	["house_3", "house_6", "house_5", "house_2", "house_3"],
+]
 const LAMP := "res://assets/models/env_lamp.glb"
 const WALL := "res://assets/models/env_wall.glb"
 const FENCE := "res://assets/models/env_fence.glb"
@@ -88,9 +106,12 @@ const FENCE_LENGTH := 2.2
 ## фонаря — в точке LANTERN (в координатах фонаря; +x смотрит на дорогу).
 const LAMP_BASE := 0.257
 const LANTERN := Vector3(0.33, 1.72, 0.0)
-## Цвет неба над картинкой (как её верхний край) и дымки у горизонта.
-const SKY_TOP := Color(0.067, 0.124, 0.256)
-const HAZE := Color(0.11, 0.335, 0.469)
+## Цвет неба над картинкой (как её верхний край) и дымки у горизонта
+## (как полоса дымки внизу картинки — туман того же цвета, шва нет).
+const SKY_TOP := Color(0.137, 0.133, 0.247)
+const HAZE := Color(0.3, 0.41, 0.455)
+## Строка картинки неба (доля высоты сверху), которая стоит на уровне земли.
+const SKY_GROUND_ROW := 0.8
 
 const ROAD_SHADER := """
 shader_type spatial;
@@ -104,7 +125,10 @@ uniform float lanes_on = 1.0;
 uniform float wall_x = 1.8;
 uniform float road_half = 3.6;
 global uniform vec4 world_tint;
+// Развилка впереди: обычная дорога между этими z спрятана (там ветки развилки).
+global uniform vec2 fork_cut;
 varying vec3 wpos;
+varying vec3 lpos;
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -125,10 +149,12 @@ float noise(vec2 p, float period) {
 
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	lpos = VERTEX;
 }
 
 void fragment() {
-	vec2 p = vec2(wpos.x, wpos.z - scroll) / tile;
+	if (wpos.z < fork_cut.x && wpos.z > fork_cut.y) { discard; } //CUT
+	vec2 p = vec2(wpos.x, wpos.z - scroll) / tile; //UV
 	vec3 col = texture(albedo_tex, p).rgb * world_tint.rgb;
 	// Крупные светлые и тёмные пятна прячут повтор картинки (период — 8 картинок,
 	// как у сдвига scroll).
@@ -141,7 +167,7 @@ void fragment() {
 		}
 	}
 	// У самых стенок дорога чуть темнее.
-	col *= mix(0.72, 1.0, smoothstep(0.0, 0.5, road_half - abs(wpos.x)));
+	col *= mix(0.72, 1.0, smoothstep(0.0, 0.5, road_half - abs(wpos.x))); //EDGE
 	float rim;
 	float lit = beam_mask(wpos, rim);
 	// В луче синий ночной свет почти гаснет — камни горят чистым оранжевым.
@@ -224,6 +250,7 @@ uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic;
 uniform float glow = 1.0;
 instance uniform float lamp_on = 1.0;
 global uniform vec4 world_tint;
+global uniform vec2 fork_cut;
 varying vec3 wpos;
 varying float v_lit;
 
@@ -233,6 +260,7 @@ void vertex() {
 }
 
 void fragment() {
+	if (wpos.z < fork_cut.x && wpos.z > fork_cut.y) { discard; } //CUT
 	vec3 tex = texture(albedo_tex, UV).rgb;
 	float glass = glow * smoothstep(0.6, 0.82, tex.r) * smoothstep(0.38, 0.6, tex.g) * (1.0 - smoothstep(0.42, 0.66, tex.b));
 	float on = v_lit * lamp_on;
@@ -382,6 +410,8 @@ func _build_meshes() -> void:
 	var code := PROP_SHADER.replace("#BEAM", Beam.GLSL)
 	_meshes.house_1 = Models.mesh_with(HOUSE_1, code)
 	_meshes.house_2 = Models.mesh_with(HOUSE_2, code)
+	for key in HOUSES_NEW:
+		_meshes[key] = Models.mesh_with(HOUSES_NEW[key][0], code)
 	_meshes.lamp = Models.mesh_with(LAMP, code)
 	_meshes.wall = Models.mesh_with(WALL, code)
 	_meshes.fence = Models.mesh_with(FENCE, code)
@@ -400,11 +430,48 @@ func prop_mesh(key: String) -> Mesh:
 	return _meshes[key]
 
 
-## Модель в стиле окружения (тот же шейдер: луч, оттенок района), не светится.
-func model_mesh(path: String) -> Mesh:
-	var mesh: Mesh = Models.mesh_with(path, PROP_SHADER.replace("#BEAM", Beam.GLSL))
-	(mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("glow", 0.0)
+## Модель в стиле окружения (тот же шейдер: луч, оттенок района). cut — прятать
+## ли её за развилкой (как обычные дома); glow — светятся ли тёплые места.
+func model_mesh(path: String, cut := true, glow := 0.0) -> Mesh:
+	var code := PROP_SHADER.replace("#BEAM", Beam.GLSL)
+	if not cut:
+		code = _no_cut(code)
+	var mesh: Mesh = Models.mesh_with(path, code)
+	(mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("glow", glow)
 	return mesh
+
+
+static func _no_cut(code: String) -> String:
+	var lines := code.split("\n")
+	var out := PackedStringArray()
+	for line in lines:
+		if not line.ends_with("//CUT"):
+			out.append(line)
+	return "\n".join(out)
+
+
+## Мостовая для веток развилки: узор камней идёт вдоль самой ветки (координаты
+## полосы, а не мира), без сдвига — ветка едет вместе с развилкой.
+func branch_road_material() -> ShaderMaterial:
+	var code := _no_cut(ROAD_SHADER)
+	code = code.replace("vec2 p = vec2(wpos.x, wpos.z - scroll) / tile; //UV", "vec2 p = vec2(lpos.x, lpos.z) / tile;")
+	code = code.replace("road_half - abs(wpos.x))); //EDGE", "road_half - abs(lpos.x)));")
+	var mat := _shader_material(code, ROAD_TEX)
+	mat.set_shader_parameter("tile", ROAD_TILE)
+	mat.set_shader_parameter("lanes_on", 0.0)
+	mat.set_shader_parameter("road_half", Geo.ROAD_HALF)
+	return mat
+
+
+## Спрятать обычную дорогу, стенки, дома и фонари между z = near и z = far
+## (там стоит развилка со своими). near < far отключает.
+var cut_near := -100000.0
+var cut_far := -100000.0
+
+func set_cut(near: float, far: float) -> void:
+	cut_near = near
+	cut_far = far
+	RenderingServer.global_shader_parameter_set("fork_cut", Vector2(near, far))
 
 
 # ---------- неподвижное ----------
@@ -507,12 +574,12 @@ func _multimesh_node(mesh: Mesh, transforms: Array[Transform3D], colors: Array[C
 
 ## Сколько экземпляров каждой модели помещается на одной плитке.
 const TILE_SLOTS := {
-	"house_1": 8, "house_2": 8, "fence": 14, "graves": 14, "tree": 6,
+	"house_1": 8, "house_2": 8, "house_3": 6, "house_4": 6, "house_5": 6, "house_6": 6, "house_7": 6, "house_8": 6, "fence": 14, "graves": 14, "tree": 6,
 	"haystack": 4, "farm_cart": 3, "well": 2, "market_stall": 5, "barrels": 5,
 	"crypt": 4, "angel": 5, "saint": 4, "shrine": 5,
 }
 ## Самые большие и высокие модели отбрасывают тени.
-const SHADOWS := ["house_1", "house_2", "tree", "crypt", "market_stall"]
+const SHADOWS := ["house_1", "house_2", "house_3", "house_4", "house_5", "house_6", "house_7", "house_8", "tree", "crypt", "market_stall"]
 
 
 func _make_tile() -> Node3D:
@@ -565,21 +632,39 @@ func _plant(tile: Node3D) -> void:
 		(tile.get_node(key) as MultiMeshInstance3D).multimesh.visible_instance_count = used[key]
 
 
-## Дома вплотную друг к другу за стенкой, окнами к дороге. Возвращает, где ряд кончился.
+## Дома вплотную друг к другу за стенкой, окнами к дороге (набор домов —
+## свой у района). Возвращает, где ряд кончился.
 func _house_row(tile: Node3D, used: Dictionary, side: float, z: float, count: int) -> float:
+	var kinds: Array = DISTRICT_HOUSES[district]
 	for n in count:
-		var key := "house_1" if rng.randf() < 0.5 else "house_2"
+		var key: String = kinds[rng.randi_range(0, kinds.size() - 1)]
 		var s := rng.randf_range(0.9, 1.1)
-		var depth: float = HOUSE_DEPTH[key] * s
-		if z - depth < -TILE_LENGTH:
-			break
-		var x := side * (WALL_LINE + WALL_THICK * 0.5 + 0.3 + 0.97 * s + rng.randf_range(0.0, 0.9))
-		# Лицо дома в модели смотрит в -x: слева от дороги его надо развернуть.
-		var yaw := (PI if side < 0.0 else 0.0) + rng.randf_range(-0.06, 0.06)
 		var lit := 1.0 if rng.randf() < 0.65 else 0.0
-		_put(tile, key, used, Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * s), Vector3(x, 0.0, z - depth * 0.5)), Color(1, 1, 1, lit))
-		z -= depth + rng.randf_range(0.1, 0.7)
+		var xf := house_transform(key, side, z, s, rng.randf_range(0.0, 0.9), rng.randf_range(-0.06, 0.06))
+		var along := house_along(key) * s
+		if z - along < -TILE_LENGTH:
+			break
+		_put(tile, key, used, xf, Color(1, 1, 1, lit))
+		z -= along + rng.randf_range(0.1, 0.7)
 	return z - rng.randf_range(0.5, 1.5)
+
+
+## Сколько метров дороги занимает дом.
+static func house_along(key: String) -> float:
+	return HOUSE_DEPTH[key] if HOUSE_DEPTH.has(key) else HOUSES_NEW[key][1]
+
+
+## Дом key лицом к дороге на стороне side, передний край на z.
+static func house_transform(key: String, side: float, z: float, s: float, back: float, turn: float) -> Transform3D:
+	var along := house_along(key) * s
+	if HOUSE_DEPTH.has(key):
+		# Лицо старых домов в модели смотрит в -x: слева от дороги его надо развернуть.
+		var x := side * (WALL_LINE + WALL_THICK * 0.5 + 0.3 + 0.97 * s + back)
+		return Transform3D(Basis(Vector3.UP, (PI if side < 0.0 else 0.0) + turn).scaled(Vector3.ONE * s), Vector3(x, 0.0, z - along * 0.5))
+	# Новые смотрят в +z: поворачиваем лицом к дороге, как предметы.
+	var depth: float = HOUSES_NEW[key][2] * s
+	var x2 := side * (WALL_LINE + WALL_THICK * 0.5 + 0.3 + depth * 0.5 + back)
+	return Transform3D(Basis(Vector3.UP, side * -PI * 0.5 + turn).scaled(Vector3.ONE * s), Vector3(x2, 0.0, z - along * 0.5))
 
 
 ## Кладбище: чугунная ограда сразу за стенкой, за ней надгробия и деревья.
@@ -704,6 +789,7 @@ func _update_lamps() -> void:
 			_next_lamp += 1
 			z = travel - _lamp_distance(lamp.index)
 		(lamp.node as Node3D).position.z = z
+		(lamp.pool as Node3D).visible = lamp.lit and not (z < cut_near and z > cut_far)
 		# Отряд проходит мимо тёмного фонаря — и тот загорается.
 		if not lamp.lit and z > -0.6:
 			_set_lit(lamp, true)
@@ -731,7 +817,7 @@ func _build_backdrop() -> void:
 	var sky := MeshInstance3D.new()
 	sky.mesh = quad
 	sky.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	sky.position = Vector3(0.0, height * 0.5 - height * 0.34, -134.0)
+	sky.position = Vector3(0.0, height * 0.5 - height * (1.0 - SKY_GROUND_ROW), -134.0)
 	add_child(sky)
 
 	_far_model(FAR_CATHEDRAL, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, -112.0)))

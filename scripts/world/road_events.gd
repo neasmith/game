@@ -114,7 +114,7 @@ func spawn_carcass(x: float, count: int) -> void:
 
 
 func spawn_keg(x: float) -> void:
-	var e := _make(Kind.KEG, x, _keg_mesh, _keg_ring, KEG_R * 2.0)
+	var e := _make(Kind.KEG, x, _keg_mesh, _keg_ring, _keg_r() * 2.0)
 	e.body.scale = Vector3.ONE * 0.8
 	e.body.rotation.y = game.rng.randf() * TAU
 
@@ -146,6 +146,17 @@ func _make(kind: int, x: float, mesh: Mesh, ring_mat: Material, ring_size: float
 		e.node.add_child(e.ring)
 	events.append(e)
 	return e
+
+
+## Убрать события дальше z (перед поворотом на развилке).
+func clear_ahead(z: float) -> void:
+	for i in range(events.size() - 1, -1, -1):
+		var e: Event = events[i]
+		if e.z < z:
+			if e.bait >= 0:
+				game.enemies.release_bait(e.bait)
+			e.node.queue_free()
+			events.remove_at(i)
 
 
 ## Есть ли событие ближе gap метров к точке z (чтобы не ставить два друг на друга).
@@ -222,7 +233,12 @@ func _keg(e: Event, delta: float, beam: Beam, beam_on: bool) -> void:
 		e.done = true
 		e.body.visible = false
 		e.ring.visible = false
-		game.on_keg_blast(Vector3(e.x, 0.0, e.z), KEG_R, game.squad.heat() * KEG_DAMAGE, KEG_BURN)
+		game.on_keg_blast(Vector3(e.x, 0.0, e.z), _keg_r(), game.squad.heat() * KEG_DAMAGE, KEG_BURN)
+
+
+## Радиус взрыва бочки (дар «Powder monkey» — шире).
+func _keg_r() -> float:
+	return KEG_R * (1.4 if game.keg_bonus else 1.0)
 
 
 func _manhole(e: Event, delta: float, beam: Beam, beam_on: bool) -> void:

@@ -76,6 +76,12 @@ var bonus_reach := 0.0
 var bonus_width := 0.0
 ## Прибавка к степени, с которой жар растёт от толпы (дар «Crowd of fire»).
 var bonus_exponent := 0.0
+## Луч не длиннее REACH_CAP: крысы всегда подходят на виду. Не шире WIDTH_CAP
+## (половина ширины в дальнем конце): ни одна линза не закрывает всю дорогу,
+## уворачивать луч нужно всегда. Каждая ночь чуть сужает луч (narrow).
+const REACH_CAP := 18.0
+const WIDTH_CAP := 2.4
+var narrow := 1.0
 ## Линза и герой: множители жара, длины и ширины луча.
 var lens_heat := 1.0
 var lens_reach := 1.0
@@ -427,13 +433,13 @@ func heat() -> float:
 ## Длина луча от переднего края толпы, м.
 func reach() -> float:
 	var r := balance.beam_reach + balance.beam_reach_crowd * _crowd_root() + balance.reach_step * reach_level
-	return (minf(r * perm_reach, balance.beam_reach_max) + bonus_reach) * lens_reach
+	return minf((minf(r * perm_reach, balance.beam_reach_max) + bonus_reach) * lens_reach, REACH_CAP)
 
 
 ## Половина ширины луча в дальнем конце, м.
 func beam_half_width() -> float:
 	var w := balance.beam_width + balance.beam_width_crowd * _crowd_root() + balance.width_step * width_level
-	return (minf(w, balance.beam_width_max) + bonus_width) * lens_width
+	return minf((minf(w, balance.beam_width_max) + bonus_width) * lens_width, WIDTH_CAP) * narrow
 
 
 ## Где линза фонаря в мире.

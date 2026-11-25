@@ -171,6 +171,8 @@ var ram_time := 0.0
 var afterburn := false
 var wildfire := false
 var torches := false
+## Дар «Steady light»: в луче прыгуны не прыгают, тараны не разгоняются.
+var steady := false
 ## Сколько ещё секунд крыса догорает вне луча.
 var fire_left := PackedFloat32Array()
 ## Сколько жизни крыс появилось с начала забега (для бота и статистики).
@@ -372,6 +374,7 @@ func reset() -> void:
 	afterburn = false
 	wildfire = false
 	torches = false
+	steady = false
 	_ram_strip.visible = false
 	_cultist.visible = false
 	_aura.visible = false
@@ -564,9 +567,10 @@ func process(delta: float, beam: Beam, beam_on: bool) -> void:
 				Kind.FAST:
 					wiggle = 0.55
 				Kind.JUMPER:
-					step *= 3.4 if fmod(_time + phase[j], JUMP_CYCLE) > JUMP_CYCLE - JUMP_TIME else 0.3
+					var leap := fmod(_time + phase[j], JUMP_CYCLE) > JUMP_CYCLE - JUMP_TIME and not (steady and lit)
+					step *= 3.4 if leap else 0.3
 				Kind.CHARGER:
-					if pz[j] > CHARGE_Z:
+					if pz[j] > CHARGE_Z and not (steady and lit):
 						step = speed[j] * CHARGE_BOOST
 				Kind.SPAWNER:
 					timer[j] -= delta
@@ -654,6 +658,16 @@ func release_bait(b: int) -> void:
 			feed[j] = -1
 			base_x[j] = px[j]
 			speed[j] *= HEAP_RUSH
+
+
+## Тихо убрать всех (кроме босса) дальше z — перед поворотом на развилке.
+func clear_ahead(z: float) -> void:
+	for b in MAX_BAITS:
+		if bait_on[b] and bait_z[b] < z:
+			release_bait(b)
+	for j in n:
+		if dead[j] == 0 and j != boss and pz[j] < z:
+			dead[j] = 1
 
 
 ## Взрыв: все в радиусе получают урон (босс — треть) и горят ещё burn_time секунд.
@@ -873,7 +887,7 @@ func render(delta := 1.0 / 60.0) -> void:
 			if _dirty[j]:
 				var fill: bool = WITH_FILLERS[k]
 				_shape(b, size, size, size, 0.0, fill)
-				_run(b, 0.5 if k == Kind.SPAWNER else 1.0, fill)
+				_run(b, 0.5 if k == Kind.SPAWNER else (0.6 if k == Kind.NORMAL else 1.0), fill)
 				_dirty[j] = 0
 			# Куча: каждая следующая крыса в клетке лезет на предыдущих.
 			var cx := clampi(int((x + Geo.ROAD_HALF) / PILE_CELL), 0, PILE_COLS - 1)
@@ -1062,7 +1076,8 @@ func _write_static(i: int) -> void:
 		for q in [0, 2, 5, 8, 10]:
 			_fill_buf[b + q] = 0.0
 			_fill_eye_buf[b + q] = 0.0
-	var run := 0.5 if k == Kind.SPAWNER else 1.0
+	# Обычные крысы крадутся (лапы медленнее): это мы едем на них, а не они бегут к нам.
+	var run := 0.5 if k == Kind.SPAWNER else (0.6 if k == Kind.NORMAL else 1.0)
 	var tint: Color = TINT[k]
 	_body_buf[b + 12] = tint.r
 	_body_buf[b + 13] = tint.g

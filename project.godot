@@ -60,3 +60,7 @@ sky_tint={
 "type": "vec4",
 "value": Vector4(1, 1, 1, 1)
 }
+fork_cut={
+"type": "vec2",
+"value": Vector2(-100000, -100000)
+}
