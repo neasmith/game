@@ -395,6 +395,7 @@ func start_run(seed_value := -1) -> void:
 	_record_before = save.best[mode_id()]
 	_record_passed = false
 	_record_marker.visible = false
+	scenery.district = 0
 	scenery.start_run(_record_before)
 	state = State.PLAYING
 	ui.show_hud(_record_before)
@@ -1230,6 +1231,7 @@ func _enter_location() -> void:
 	if mode != Mode.ROAD:
 		return
 	var i := bosses % LOCATIONS.size()
+	scenery.district = i
 	if i == 0 and night > 1:
 		var curse: Array = _curse_info(curses[-1]) if not curses.is_empty() and curses.size() == night - 1 else []
 		var subtitle: String = ("Curse: %s. %s" % [curse[1], curse[2]]) if not curse.is_empty() else "The rats grow bolder"

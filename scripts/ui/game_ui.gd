@@ -722,9 +722,6 @@ func _build_settings() -> Control:
 	column.add_child(_text("Sound · Vibration", 36, Style.MUTED))
 	column.add_child(_spacer(10))
 	column.add_child(_text("More settings are coming soon.", 40))
-	column.add_child(_spacer(10))
-	# Обычная крыса — бесплатная модель Tripo (CC BY 4.0): подпись обязательна.
-	column.add_child(_text("Rat models made with Tripo (CC BY 4.0)", 28, Style.MUTED))
 	column.add_child(_back_button(func(): return _settings_screen))
 	return parts[0]
 

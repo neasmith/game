@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://c4mah5hg3ftc6"
-path="res://.godot/imported/rat.glb-e331f37e490ec19f64d79fb4bf94e413.scn"
+uid="uid://dh0o04wh2oocl"
+path="res://.godot/imported/env_angel.glb-7b8d603c383884be690c66b3a5890c13.scn"
 
 [deps]
 
-source_file="res://assets/models/rat.glb"
-dest_files=["res://.godot/imported/rat.glb-e331f37e490ec19f64d79fb4bf94e413.scn"]
+source_file="res://assets/models/env_angel.glb"
+dest_files=["res://.godot/imported/env_angel.glb-7b8d603c383884be690c66b3a5890c13.scn"]
 
 [params]
 

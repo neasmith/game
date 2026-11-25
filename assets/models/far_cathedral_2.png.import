@@ -2,16 +2,19 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://ccieqy3aubrbh"
-path="res://.godot/imported/backdrop.png-38e8ef10e554c42ec71b383fc7b934fe.ctex"
+uid="uid://vnnoga5l3r7t"
+path="res://.godot/imported/far_cathedral_2.png-174c7acf9e02a8fbaed1587536636ce8.ctex"
 metadata={
 "vram_texture": false
+}
+generator_parameters={
+"md5": "693e9af84d3dfcc71e640e005bdc5e2e"
 }
 
 [deps]
 
-source_file="res://assets/textures/backdrop.png"
-dest_files=["res://.godot/imported/backdrop.png-38e8ef10e554c42ec71b383fc7b934fe.ctex"]
+source_file="res://assets/models/far_cathedral_2.png"
+dest_files=["res://.godot/imported/far_cathedral_2.png-174c7acf9e02a8fbaed1587536636ce8.ctex"]
 
 [params]
 

@@ -47,7 +47,39 @@ const GRAVES := "res://assets/models/env_graves.glb"
 const ROAD_TEX := "res://assets/textures/road.png"
 const GROUND_TEX := "res://assets/textures/ground.png"
 const STONE_TEX := "res://assets/textures/wall.png"
-const BACKDROP_TEX := "res://assets/textures/backdrop.png"
+const SKY_TEX := "res://assets/textures/sky.png"
+## Вдали, за туманом: собор, колокольни и крыши (свой шейдер с дымкой).
+const FAR_CATHEDRAL := "res://assets/models/far_cathedral.glb"
+const FAR_BELLTOWER := "res://assets/models/far_belltower.glb"
+
+## Предметы районов: путь, длина вдоль дороги и глубина (м, когда предмет
+## повёрнут лицом к дороге), светятся ли тёплые места текстуры.
+const PROPS := {
+	"haystack": ["res://assets/models/env_haystack.glb", 2.1, 2.1, 0.0],
+	"farm_cart": ["res://assets/models/env_farm_cart.glb", 2.4, 1.5, 0.0],
+	"well": ["res://assets/models/env_well.glb", 1.9, 1.6, 0.0],
+	"market_stall": ["res://assets/models/env_market_stall.glb", 2.6, 1.5, 1.0],
+	"barrels": ["res://assets/models/env_barrels.glb", 1.5, 1.4, 0.0],
+	"crypt": ["res://assets/models/env_crypt.glb", 2.2, 2.6, 0.0],
+	"angel": ["res://assets/models/env_angel.glb", 1.0, 0.8, 0.0],
+	"saint": ["res://assets/models/env_saint.glb", 0.9, 0.9, 1.0],
+	"shrine": ["res://assets/models/env_shrine.glb", 0.9, 0.4, 1.0],
+	"tree": ["res://assets/models/env_tree.glb", 5.0, 3.1, 0.0],
+}
+## Что стоит вдоль дороги в каждом районе: свои предметы на пустырях и доли
+## кусков «ряд домов / кладбище / пустырь».
+const DISTRICT_PROPS := [
+	["haystack", "farm_cart", "well"],
+	["market_stall", "barrels", "market_stall"],
+	["crypt", "angel", "angel"],
+	["saint", "shrine", "shrine"],
+]
+const DISTRICT_MIX := [
+	[0.35, 0.15, 0.5],
+	[0.55, 0.05, 0.4],
+	[0.15, 0.65, 0.2],
+	[0.5, 0.15, 0.35],
+]
 
 ## Длина домов вдоль дороги (по моделям).
 const HOUSE_DEPTH := {"house_1": 2.55, "house_2": 2.9}
@@ -56,8 +88,9 @@ const FENCE_LENGTH := 2.2
 ## фонаря — в точке LANTERN (в координатах фонаря; +x смотрит на дорогу).
 const LAMP_BASE := 0.257
 const LANTERN := Vector3(0.33, 1.72, 0.0)
-## Цвет неба над картинкой города (как верхний край картинки).
-const SKY_TOP := Color(0.088, 0.197, 0.288)
+## Цвет неба над картинкой (как её верхний край) и дымки у горизонта.
+const SKY_TOP := Color(0.067, 0.124, 0.256)
+const HAZE := Color(0.11, 0.335, 0.469)
 
 const ROAD_SHADER := """
 shader_type spatial;
@@ -184,6 +217,8 @@ render_mode cull_back;
 #BEAM
 
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic;
+// 0 — модель не светится (солома, дерево), 1 — светятся окна и фонари.
+uniform float glow = 1.0;
 instance uniform float lamp_on = 1.0;
 varying vec3 wpos;
 varying float v_lit;
@@ -195,7 +230,7 @@ void vertex() {
 
 void fragment() {
 	vec3 tex = texture(albedo_tex, UV).rgb;
-	float glass = smoothstep(0.6, 0.82, tex.r) * smoothstep(0.38, 0.6, tex.g) * (1.0 - smoothstep(0.42, 0.66, tex.b));
+	float glass = glow * smoothstep(0.6, 0.82, tex.r) * smoothstep(0.38, 0.6, tex.g) * (1.0 - smoothstep(0.42, 0.66, tex.b));
 	float on = v_lit * lamp_on;
 	ALBEDO = mix(tex, vec3(0.05, 0.055, 0.08), glass * (1.0 - on));
 	ROUGHNESS = 0.95;
@@ -206,20 +241,48 @@ void fragment() {
 }
 """
 
-## Город вдали — готовая картинка. Красные и тёплые окна чуть светятся,
-## верхний край тает в цвет неба.
-const BACKDROP_SHADER := """
+## Небо — готовая картинка с луной; верхний край тает в цвет неба.
+const SKY_SHADER := """
 shader_type spatial;
 render_mode unshaded, fog_disabled, cull_disabled, shadows_disabled;
 
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_disable;
-uniform vec3 sky_top : source_color = vec3(0.088, 0.197, 0.288);
+uniform vec3 sky_top : source_color = vec3(0.067, 0.124, 0.256);
 
 void fragment() {
 	vec3 c = texture(albedo_tex, UV).rgb;
-	float warm = smoothstep(0.08, 0.3, c.r - max(c.g, c.b));
-	c *= 1.0 + warm * 1.6;
-	ALBEDO = mix(c, sky_top, smoothstep(0.05, 0.0, UV.y));
+	ALBEDO = mix(c, sky_top, smoothstep(0.04, 0.0, UV.y));
+}
+"""
+
+## Собор, колокольни и крыши вдали: без тумана движка, но в своей дымке —
+## у земли гуще, наверху реже (так их видно, а низ тает в тумане). Тёплые
+## окна и красная роза собора светятся.
+const FAR_SHADER := """
+shader_type spatial;
+render_mode unshaded, fog_disabled, cull_back, shadows_disabled;
+
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap;
+uniform vec3 haze : source_color = vec3(0.11, 0.335, 0.469);
+uniform float haze_low = 0.85;
+uniform float haze_high = 0.4;
+uniform float haze_height = 28.0;
+varying vec3 wpos;
+
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+void fragment() {
+	vec3 tex = texture(albedo_tex, UV).rgb;
+	float warm = smoothstep(0.6, 0.82, tex.r) * smoothstep(0.38, 0.6, tex.g) * (1.0 - smoothstep(0.42, 0.66, tex.b));
+	float red = smoothstep(0.12, 0.3, tex.r - max(tex.g, tex.b)) * step(0.45, tex.r);
+	// Свет сверху-сбоку от луны: крыши и правые стены чуть светлее.
+	float lit = 0.55 + 0.2 * step(0.3, dot(NORMAL, normalize((VIEW_MATRIX * vec4(0.4, 0.8, 0.3, 0.0)).xyz)));
+	float k = mix(haze_low, haze_high, clamp(wpos.y / haze_height, 0.0, 1.0));
+	vec3 col = mix(tex * lit, haze, k);
+	col += vec3(1.0, 0.62, 0.25) * warm * 1.8 + vec3(1.0, 0.16, 0.08) * red * 1.4;
+	ALBEDO = col;
 }
 """
 
@@ -240,6 +303,8 @@ var _wall_mat: ShaderMaterial
 var _meshes := {}
 var _lamps: Array[Dictionary] = []
 var _next_lamp := 0
+## Район пути (0–3): от него зависят предметы вдоль дороги на новых плитках.
+var district := 0
 
 
 func setup() -> void:
@@ -269,12 +334,21 @@ func start_run(record: float) -> void:
 	travel = 0.0
 	lit_until = record
 	_reset_lamps()
+	_replant()
 
 
 ## Меню: все фонари горят.
 func show_menu() -> void:
 	lit_until = INF
+	district = 0
 	_reset_lamps()
+	_replant()
+
+
+## Застроить все плитки заново (новый забег начинается с Предместья).
+func _replant() -> void:
+	for tile in _tiles:
+		_plant(tile)
 
 
 func process(delta: float, speed: float) -> void:
@@ -302,28 +376,13 @@ func _build_meshes() -> void:
 	_meshes.wall = Models.mesh_with(WALL, code)
 	_meshes.fence = Models.mesh_with(FENCE, code)
 	_meshes.graves = Models.mesh_with(GRAVES, code)
-	_meshes.tree = _dead_tree()
-
-
-func _dead_tree() -> ArrayMesh:
-	var k := MeshKit.new()
-	var bark := Color(0.13, 0.12, 0.13)
-	k.add(MeshKit.cyl(0.09, 0.2, 2.2, 6), MeshKit.at(Vector3(0, 1.1, 0)), bark)
-	var tip1 := _branch(k, Vector3(0, 1.8, 0), Vector3(0, 0, -0.85), 1.2, 0.02, 0.07, bark)
-	_branch(k, tip1, Vector3(0.4, 0, -0.2), 0.6, 0.01, 0.03, bark)
-	var tip2 := _branch(k, Vector3(0, 1.5, 0), Vector3(0, 0, 0.9), 1.0, 0.02, 0.07, bark)
-	_branch(k, tip2, Vector3(-0.3, 0, 0.3), 0.5, 0.01, 0.03, bark)
-	_branch(k, Vector3(0, 2.1, 0), Vector3(0.7, 0, 0.1), 0.9, 0.015, 0.05, bark)
-	_branch(k, Vector3(0, 1.2, 0), Vector3(-0.9, 0, -0.2), 0.7, 0.015, 0.05, bark)
-	_branch(k, Vector3(0, 2.2, 0), Vector3(-0.2, 0, 0.25), 0.8, 0.01, 0.05, bark)
-	return k.build()
-
-
-## Ветка от точки start в направлении поворота rot; возвращает её кончик.
-func _branch(k: MeshKit, start: Vector3, rot: Vector3, length: float, r_top: float, r_bottom: float, color: Color) -> Vector3:
-	var dir := Basis.from_euler(rot) * Vector3.UP
-	k.add(MeshKit.cyl(r_top, r_bottom, length, 5), MeshKit.at(start + dir * length * 0.5, rot), color)
-	return start + dir * length
+	for key in PROPS:
+		var mesh: Mesh = Models.mesh_with(PROPS[key][0], code)
+		# Солома, дерево и камень не светятся, даже если на текстуре есть жёлтое.
+		(mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("glow", PROPS[key][3])
+		_meshes[key] = mesh
+	for key in ["wall", "fence", "graves"]:
+		((_meshes[key] as Mesh).surface_get_material(0) as ShaderMaterial).set_shader_parameter("glow", 0.0)
 
 
 # ---------- неподвижное ----------
@@ -425,7 +484,13 @@ func _multimesh_node(mesh: Mesh, transforms: Array[Transform3D], colors: Array[C
 # ---------- плитки: дома, кладбища, деревья ----------
 
 ## Сколько экземпляров каждой модели помещается на одной плитке.
-const TILE_SLOTS := {"house_1": 8, "house_2": 8, "fence": 14, "graves": 14, "tree": 12}
+const TILE_SLOTS := {
+	"house_1": 8, "house_2": 8, "fence": 14, "graves": 14, "tree": 6,
+	"haystack": 4, "farm_cart": 3, "well": 2, "market_stall": 5, "barrels": 5,
+	"crypt": 4, "angel": 5, "saint": 4, "shrine": 5,
+}
+## Самые большие и высокие модели отбрасывают тени.
+const SHADOWS := ["house_1", "house_2", "tree", "crypt", "market_stall"]
 
 
 func _make_tile() -> Node3D:
@@ -436,43 +501,46 @@ func _make_tile() -> Node3D:
 		multimesh.use_colors = true
 		multimesh.mesh = _meshes[key]
 		multimesh.instance_count = TILE_SLOTS[key]
+		multimesh.visible_instance_count = 0
 		var node := MultiMeshInstance3D.new()
 		node.name = key
 		node.multimesh = multimesh
-		var big: bool = key in ["house_1", "house_2", "tree"]
-		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if big else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if key in SHADOWS else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		tile.add_child(node)
 	return tile
 
 
 ## Вдоль каждой стороны плитки по очереди: ряд домов, кладбище за оградой
-## или пустырь с мёртвым деревом. Два одинаковых куска подряд не ставятся.
+## или пустырь с предметами района (стога и телеги в Предместье, лавки и бочки
+## на Рынке, склепы и ангелы на Кладбище, святые и часовенки у Собора).
+## Два одинаковых куска подряд не ставятся. Район — тот, где отряд сейчас:
+## новые плитки появляются далеко впереди, так что смена видна не сразу.
 func _plant(tile: Node3D) -> void:
 	var used := {}
 	for key in TILE_SLOTS:
 		used[key] = 0
-		var mm: MultiMesh = (tile.get_node(key) as MultiMeshInstance3D).multimesh
-		for i in mm.instance_count:
-			mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO))
+	var mix: Array = DISTRICT_MIX[district]
 	for side: float in [-1.0, 1.0]:
 		var z := -rng.randf_range(0.0, 2.0)
 		var last := ""
 		while z > -TILE_LENGTH + 1.5:
 			var roll := rng.randf()
-			if roll < 0.5 and last != "houses":
+			if roll < mix[0] and last != "houses":
 				z = _house_row(tile, used, side, z, rng.randi_range(2, 4))
 				last = "houses"
-			elif roll < 0.82 and last != "graves":
+			elif roll < mix[0] + mix[1] and last != "graves":
 				z = _graveyard(tile, used, side, z, rng.randi_range(3, 5))
 				last = "graves"
+			elif last != "props":
+				z = _props(tile, used, side, z)
+				last = "props"
 			else:
-				var gap := rng.randf_range(3.0, 6.0)
-				_put(tile, "tree", used, _tree_at(Vector3(side * (Geo.ROAD_HALF + rng.randf_range(1.8, 3.5)), 0.0, z - gap * 0.5)), Color.WHITE)
-				z -= gap
-				last = "gap"
+				z -= rng.randf_range(1.5, 3.0)
+				last = ""
 		# Деревья за домами — тёмные силуэты.
-		for t in 2:
-			_put(tile, "tree", used, _tree_at(Vector3(side * (Geo.ROAD_HALF + rng.randf_range(9.0, 15.0)), 0.0, -rng.randf_range(0.0, TILE_LENGTH))), Color.WHITE)
+		_put(tile, "tree", used, _tree_at(Vector3(side * (Geo.ROAD_HALF + rng.randf_range(10.0, 15.0)), 0.0, -rng.randf_range(0.0, TILE_LENGTH))), Color.WHITE)
+	for key in TILE_SLOTS:
+		(tile.get_node(key) as MultiMeshInstance3D).multimesh.visible_instance_count = used[key]
 
 
 ## Дома вплотную друг к другу за стенкой, окнами к дороге. Возвращает, где ряд кончился.
@@ -493,6 +561,7 @@ func _house_row(tile: Node3D, used: Dictionary, side: float, z: float, count: in
 
 
 ## Кладбище: чугунная ограда сразу за стенкой, за ней надгробия и деревья.
+## В районе Кладбища среди могил стоят склепы и плачущие ангелы.
 func _graveyard(tile: Node3D, used: Dictionary, side: float, z: float, segments: int) -> float:
 	segments = mini(segments, floori((z + TILE_LENGTH) / FENCE_LENGTH))
 	if segments < 2:
@@ -501,20 +570,44 @@ func _graveyard(tile: Node3D, used: Dictionary, side: float, z: float, segments:
 	var fence_x := side * (WALL_LINE + WALL_THICK * 0.5 + 0.35)
 	for f in segments:
 		_put(tile, "fence", used, Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(fence_x, 0.0, z - FENCE_LENGTH * (f + 0.5))), Color.WHITE)
+	var face := side * -PI * 0.5
 	for g in segments + rng.randi_range(0, 2):
 		var pos := Vector3(side * (Geo.ROAD_HALF + rng.randf_range(1.9, 5.2)), 0.0, z - rng.randf_range(0.8, length - 0.8))
+		var key := "graves"
+		if district == 2 and rng.randf() < 0.35:
+			key = "angel"
 		# Надгробия лицом (+z модели) к дороге, слегка вразнобой.
-		var turn := Basis(Vector3.UP, side * -PI * 0.5 + rng.randf_range(-0.3, 0.3))
+		var turn := Basis(Vector3.UP, face + rng.randf_range(-0.3, 0.3))
 		var tilt := Basis(Vector3.FORWARD, rng.randf_range(-0.06, 0.06))
-		_put(tile, "graves", used, Transform3D((turn * tilt).scaled(Vector3.ONE * rng.randf_range(0.85, 1.15)), pos), Color.WHITE)
-	for t in rng.randi_range(1, 2):
-		_put(tile, "tree", used, _tree_at(Vector3(side * (Geo.ROAD_HALF + rng.randf_range(4.5, 7.5)), 0.0, z - rng.randf_range(1.0, length - 1.0))), Color.WHITE)
+		_put(tile, key, used, Transform3D((turn * tilt).scaled(Vector3.ONE * rng.randf_range(0.85, 1.15)), pos), Color.WHITE)
+	if district == 2:
+		var crypt := Vector3(side * (Geo.ROAD_HALF + rng.randf_range(5.5, 7.0)), 0.0, z - length * rng.randf_range(0.3, 0.7))
+		_put(tile, "crypt", used, Transform3D(Basis(Vector3.UP, face + rng.randf_range(-0.15, 0.15)), crypt), Color.WHITE)
+	_put(tile, "tree", used, _tree_at(Vector3(side * (Geo.ROAD_HALF + rng.randf_range(7.0, 9.0)), 0.0, z - rng.randf_range(1.0, length - 1.0))), Color.WHITE)
 	return z - length - rng.randf_range(0.5, 1.5)
 
 
+## Пустырь с одним-тремя предметами района лицом к дороге.
+func _props(tile: Node3D, used: Dictionary, side: float, z: float) -> float:
+	var kinds: Array = DISTRICT_PROPS[district]
+	for n in rng.randi_range(1, 3):
+		var key: String = kinds[rng.randi_range(0, kinds.size() - 1)]
+		var info: Array = PROPS[key]
+		var along: float = info[1]
+		if z - along < -TILE_LENGTH:
+			break
+		var x: float = side * (WALL_LINE + WALL_THICK * 0.5 + 0.3 + info[2] * 0.5 + rng.randf_range(0.0, 1.2))
+		var yaw := side * -PI * 0.5 + rng.randf_range(-0.2, 0.2)
+		_put(tile, key, used, Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * rng.randf_range(0.9, 1.1)), Vector3(x, 0.0, z - along * 0.5)), Color.WHITE)
+		z -= along + rng.randf_range(0.4, 1.4)
+	if rng.randf() < 0.5:
+		_put(tile, "tree", used, _tree_at(Vector3(side * (Geo.ROAD_HALF + rng.randf_range(6.5, 9.0)), 0.0, z + 1.5)), Color.WHITE)
+	return z - rng.randf_range(0.5, 1.5)
+
+
 func _tree_at(pos: Vector3) -> Transform3D:
-	var s := rng.randf_range(1.05, 1.6)
-	return Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.08, 0.08), rng.randf() * TAU, 0)).scaled(Vector3.ONE * s), pos)
+	var s := rng.randf_range(0.8, 1.2)
+	return Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s), pos)
 
 
 func _put(tile: Node3D, key: String, used: Dictionary, xf: Transform3D, color: Color) -> void:
@@ -597,22 +690,70 @@ func _update_lamps() -> void:
 				on_lamp_lit.call(node.global_transform * LANTERN)
 
 
-# ---------- город вдали ----------
+# ---------- даль: небо, собор, колокольни, крыши ----------
 
-## Картинка города стоит стеной за концом тумана. Её низ (туман) уходит под
-## землю там, где земля уже целиком в тумане того же цвета, поэтому шва
-## не видно; верх тает в цвет неба.
+## Небо — картинка за всем. Строка картинки на 66% высоты (полоса дымки) — на
+## уровне земли: ниже неё картинку закрывает земля, уже целиком в тумане того
+## же цвета, поэтому шва не видно. Верх тает в цвет неба.
+## Перед небом, за концом тумана, стоят собор (в конце дороги), две колокольни
+## и ряд крыш — настоящие модели в своей дымке, поэтому они в том же стиле,
+## что и всё вокруг.
 func _build_backdrop() -> void:
-	var mat := _shader_material(BACKDROP_SHADER, BACKDROP_TEX)
+	var mat := _shader_material(SKY_SHADER, SKY_TEX)
 	mat.set_shader_parameter("sky_top", SKY_TOP)
 	var quad := QuadMesh.new()
-	var width := 126.0
-	var height := width * 684.0 / 2048.0
+	var width := 140.0
+	var height := width * 1152.0 / 2048.0
 	quad.size = Vector2(width, height)
 	quad.material = mat
+	var sky := MeshInstance3D.new()
+	sky.mesh = quad
+	sky.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	sky.position = Vector3(0.0, height * 0.5 - height * 0.34, -134.0)
+	add_child(sky)
+
+	_far_model(FAR_CATHEDRAL, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, -112.0)))
+	_far_model(FAR_BELLTOWER, Transform3D(Basis(Vector3.UP, 0.4), Vector3(27.0, 0.0, -104.0)))
+	_far_model(FAR_BELLTOWER, Transform3D(Basis(Vector3.UP, -0.3).scaled(Vector3.ONE * 0.8), Vector3(-31.0, 0.0, -110.0)))
+	# Ряд крыш по обе стороны от собора: те же дома, только крупнее и в дымке.
+	var far_rng := RandomNumberGenerator.new()
+	far_rng.seed = 21
+	var houses: Array[Array] = [[], []]
+	var x := -58.0
+	while x < 58.0:
+		if absf(x) > 17.0:
+			var which := far_rng.randi_range(0, 1)
+			var s := far_rng.randf_range(1.8, 2.6)
+			var z := -96.0 - far_rng.randf_range(0.0, 10.0)
+			var yaw := far_rng.randf_range(-0.4, 0.4) + (PI * 0.5 if far_rng.randf() < 0.5 else -PI * 0.5)
+			houses[which].append(Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * s), Vector3(x, 0.0, z)))
+		x += far_rng.randf_range(4.5, 7.5)
+	for which in 2:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = _far_mesh(HOUSE_1 if which == 0 else HOUSE_2)
+		mm.instance_count = houses[which].size()
+		for i in houses[which].size():
+			mm.set_instance_transform(i, houses[which][i])
+		var node := MultiMeshInstance3D.new()
+		node.multimesh = mm
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(node)
+
+
+func _far_model(path: String, xf: Transform3D) -> void:
 	var node := MeshInstance3D.new()
-	node.mesh = quad
+	node.mesh = _far_mesh(path)
+	node.transform = xf
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# Строка картинки на 80% высоты (полоса тумана) — на уровне земли.
-	node.position = Vector3(0.0, height * 0.5 - height * 0.2, -124.0)
 	add_child(node)
+
+
+var _far_meshes := {}
+
+func _far_mesh(path: String) -> Mesh:
+	if not _far_meshes.has(path):
+		var mesh: Mesh = Models.mesh_with(path, FAR_SHADER)
+		(mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("haze", HAZE)
+		_far_meshes[path] = mesh
+	return _far_meshes[path]

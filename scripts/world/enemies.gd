@@ -65,7 +65,7 @@ const BROOD_INTERVAL := 2.4
 const BROOD_STOP_Z := -12.0
 ## Боссы по локациям: размер, окраска, доля жизни.
 const BOSS_SCALE := [4.4, 3.8, 3.6, 3.0]
-const BOSS_TINT := [Color(1.0, 1.0, 1.0), Color(1.15, 1.05, 0.95), Color(0.72, 0.72, 0.8), Color(0.4, 0.3, 0.5)]
+const BOSS_TINT := [Color(1.0, 1.0, 1.0), Color(1.0, 1.0, 1.0), Color(1.0, 1.0, 1.0), Color(0.4, 0.3, 0.5)]
 const BOSS_HP := [1.0, 0.7, 0.9, 1.0]
 ## Матка рожает быстрых раз в столько секунд.
 const MOTHER_INTERVAL := 1.3
@@ -161,9 +161,11 @@ var _cells := PackedInt32Array()
 var _body_buf := PackedFloat32Array()
 var _eye_buf := PackedFloat32Array()
 var _fire_buf := PackedFloat32Array()
-## Король — своя модель (MultiMesh на одну крысу, тот же шейдер крыс).
+## Король, матка и таран — свои модели без скелета: MultiMesh на одного
+## (тот же шейдер крыс), сетка меняется на сетку нынешнего босса.
 var _king: MultiMesh
 var _king_buf := PackedFloat32Array()
+var _boss_meshes: Array[Mesh] = []
 ## Культист — модель со скелетом и ходьбой, под ним — круг ауры.
 var _cultist: Node3D
 var _cultist_burn: StandardMaterial3D
@@ -232,7 +234,9 @@ func _build_cultist() -> void:
 	_king.transform_format = MultiMesh.TRANSFORM_3D
 	_king.use_colors = true
 	_king.use_custom_data = true
-	_king.mesh = Models.mesh_with(Models.BOSS_KING, Models.RAT_SHADER)
+	for path in [Models.BOSS_KING, Models.BOSS_MOTHER, Models.BOSS_RAM]:
+		_boss_meshes.append(Models.mesh_with(path, Models.RAT_SHADER))
+	_king.mesh = _boss_meshes[0]
 	_king.instance_count = 1
 	_king.visible_instance_count = 0
 	_king_buf.resize(STRIDE)
@@ -357,6 +361,8 @@ func spawn(k: int, x: float, z: float, level: int, hp_scale := 1.0, min_hp := 0.
 	if k == Kind.BOSS:
 		boss = i
 		timer[i] = MOTHER_INTERVAL
+		if boss_type < _boss_meshes.size():
+			_king.mesh = _boss_meshes[boss_type]
 		ram_state = Ram.WALK
 		ram_time = 0.0
 	else:
@@ -735,8 +741,8 @@ func render(delta := 1.0 / 60.0) -> void:
 		_body_buf[b + 19] = glow
 		for q in 12:
 			_eye_buf[b + q] = _body_buf[b + q]
-		if k == Kind.BOSS and boss_type == 0:
-			# Король рисуется своей моделью: копируем его запись, а в общей
+		if k == Kind.BOSS and boss_type < _boss_meshes.size():
+			# Босс рисуется своей моделью: копируем его запись, а в общей
 			# сетке крыс и глаз его прячем (нулевой размер).
 			for q in STRIDE:
 				_king_buf[q] = _body_buf[b + q]

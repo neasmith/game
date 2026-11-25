@@ -1,8 +1,6 @@
 class_name Models
 extends RefCounted
-## Модели из GLB (сделаны в Tripo по концепт-артам, упрощены для телефона):
-## повозка с фонарём, горожанка, старик и крыса.
-##
+## Модели из GLB (сделаны в Meshy по картинкам Матвея, упрощены для телефона).
 ## Все модели одного размера (самая длинная сторона ≈ 1) и смотрят на +z.
 ## Для толп и стай из GLB берётся только сетка и текстура, а рисует их
 ## MultiMesh со своими шейдерами (движение и свечение считает видеокарта).
@@ -33,9 +31,13 @@ const BOSS_CULTIST := "res://assets/models/boss_cultist.glb"
 ## Ширина 1, стоят на земле. opening — проём (полуширина, высота).
 const GATES := ["res://assets/models/gate_door.glb", "res://assets/models/gate_bars.glb"]
 const GATE_OPENING := [Vector2(0.25, 0.76), Vector2(0.27, 0.68)]
-const RAT := "res://assets/models/rat.glb"
-## Лёгкая крыса (300 треугольников) для массовки в стаях.
-const RAT_SMALL := "res://assets/models/rat_small.glb"
+## Крыса: длина 1, морда к +z, хвост к −z (сделана чуть толще модели — так
+## стаю лучше видно сверху). Крысы-массовка — та же модель поменьше.
+const RAT := "res://assets/models/rat_meshy.glb"
+const RAT_SMALL := "res://assets/models/rat_meshy.glb"
+## Боссы-крысы без скелета (рисуются шейдером крыс): матка и таран.
+const BOSS_MOTHER := "res://assets/models/boss_mother.glb"
+const BOSS_RAM := "res://assets/models/boss_gravebreaker.glb"
 
 ## Крысы-массовка: каждая настоящая крыса тащит за собой ещё две, нарисованные
 ## той же записью MultiMesh (смещение, поворот, размер, оттенок в координатах крысы).
@@ -46,7 +48,7 @@ const FILLERS := [
 ]
 
 ## Где у крысы глаза (в координатах модели) — для светящихся точек.
-const RAT_EYES := [Vector3(-0.036, 0.248, 0.398), Vector3(-0.111, 0.247, 0.397)]
+const RAT_EYES := [Vector3(-0.045, 0.205, 0.4), Vector3(0.045, 0.205, 0.4)]
 
 ## Горожане: текстура × цвет экземпляра (одежда чуть разная) и спокойная
 ## «походка» без скелета: шаг вверх-вниз, перенос веса с боку на бок, поворот
@@ -368,8 +370,8 @@ static func rat_eyes_mesh(fillers := false) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var sphere := SphereMesh.new()
-	sphere.radius = 0.042
-	sphere.height = 0.084
+	sphere.radius = 0.036
+	sphere.height = 0.072
 	sphere.radial_segments = 6
 	sphere.rings = 3
 	var arrays := sphere.get_mesh_arrays()

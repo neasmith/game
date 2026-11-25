@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://mfoyes23plvh"
-path="res://.godot/imported/rat_small.glb-6a85c2d2227410b75003129b4da569a6.scn"
+uid="uid://cgfwb3dwaaln4"
+path="res://.godot/imported/boss_gravebreaker.glb-7930971e1cd9255da05387c55d76cdf5.scn"
 
 [deps]
 
-source_file="res://assets/models/rat_small.glb"
-dest_files=["res://.godot/imported/rat_small.glb-6a85c2d2227410b75003129b4da569a6.scn"]
+source_file="res://assets/models/boss_gravebreaker.glb"
+dest_files=["res://.godot/imported/boss_gravebreaker.glb-7930971e1cd9255da05387c55d76cdf5.scn"]
 
 [params]
 

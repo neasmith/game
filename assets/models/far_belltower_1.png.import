@@ -2,19 +2,19 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c6x1g1q77llbe"
-path="res://.godot/imported/rat_0.png-903714468dcfec53bfa838c6d01e7fc9.ctex"
+uid="uid://dwe078w5i6gex"
+path="res://.godot/imported/far_belltower_1.png-6d7434161da66b9b630446c57462032d.ctex"
 metadata={
 "vram_texture": false
 }
 generator_parameters={
-"md5": "03509dc5b1c17ddd852729674920fcc2"
+"md5": "693e9af84d3dfcc71e640e005bdc5e2e"
 }
 
 [deps]
 
-source_file="res://assets/models/rat_0.png"
-dest_files=["res://.godot/imported/rat_0.png-903714468dcfec53bfa838c6d01e7fc9.ctex"]
+source_file="res://assets/models/far_belltower_1.png"
+dest_files=["res://.godot/imported/far_belltower_1.png-6d7434161da66b9b630446c57462032d.ctex"]
 
 [params]
 

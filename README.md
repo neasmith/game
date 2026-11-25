@@ -62,13 +62,15 @@ The walls are low, so the beam shines over them. Standing at a wall you can burn
 
 ## The look
 
-- **Models** generated from our concept art, in one painted, inked, dark gothic style: the lantern cart, the lamplighter, four townsfolk (a young woman, an old man, a young man and an old woman, each with a torch), the rat, the Rat King, the Plague Cultist and two gates. Seen from above the crowd is a mass of people, so every townsperson is only ~1000 triangles with a 256 px texture and no skeleton; the triangles go to the rats instead (up to 1400 on screen). Tools in `tools/models/`.
-- **Bosses:** the Rat King has his own model (crowned, 4k triangles); the Plague Cultist is a rigged model that really walks (skeletal animation; only one on screen). The Brood Mother and the Gravebreaker are still tinted, resized rats (their own models are coming).
+- **Models** generated from our concept art, in one painted, inked, dark gothic style: the lantern cart, the lamplighter, four townsfolk (a young woman, an old man, a young man and an old woman, each with a torch), the rat (518 triangles; drawn a little chunkier than the model so a horde reads from above), the Rat King, the Brood Mother (babies on her back), the Gravebreaker (a tombstone strapped to his head), the Plague Cultist, two gates, and the town itself. Seen from above the crowd is a mass of people, so every townsperson is only ~1000 triangles with a 256 px texture and no skeleton; the triangles go to the rats instead (up to 1400 on screen). Tools in `tools/models/`.
+- **Bosses:** the Rat King, the Brood Mother and the Gravebreaker have their own models (about 3–4k triangles, no skeleton; legs and tail move in the rat shader); the Plague Cultist is a rigged model that really walks (skeletal animation; only one on screen).
 - **Doors are stone gates:** good doors have wooden leaves, bad ones a portcullis. The opening glows in the door's colour and stays see-through, so rats behind a gate stay visible.
 - **The cart** has a lit lantern in front, the driver's bench in the middle and a push bar at the back. The lamplighter is a rigged model playing a sitting loop. The cart rocks faster with a bigger crowd (only for the look; the road speed is the difficulty and does not change).
 - **Menu:** Hero, Cart and Shop screens, a gear for Settings (sound, vibration; more to come). The frozen Three lanes mode is a small button at the bottom.
 - **Toon style:** thick black outlines and flat light in two or three steps, like a cartoon. Colours follow the "road" concept: purple-grey stones, teal-blue night, orange lamp light.
-- **Night town:** a cobbled road between low stone walls, street lamps standing on the walls, half-timbered houses with lit windows behind them, graveyards behind iron fences, dead trees. Far away the city with the cathedral and the moon is one painted picture; the fog fades the road into it.
+- **Night town:** a cobbled road between low stone walls, street lamps standing on the walls, half-timbered houses with lit windows behind them, graveyards behind iron fences, dead trees.
+- **Each district looks different:** haystacks, farm carts and wells in the Outskirts; market stalls and barrels in the Market; crypts and weeping angels among the graves in the Graveyard; saints with lanterns and candle shrines near the Cathedral.
+- **Far away:** the cathedral with its red rose window at the end of the road, two bell towers and a line of roofs are real models in their own haze, in the same style as everything else; behind them, a painted sky with the moon.
 - **The beam lights the stones themselves:** the road, ground and wall shaders read the beam's shape from global shader parameters, so lit cobblestones look lit, not painted over. A spotlight lights the rats, doors and people in the beam.
 - **Lamps along the road are lit up to your record.** Past it they are dark, and your crowd lights each one as it walks by. Braziers and a fallen lantern mark where your best run ended.
 
@@ -117,7 +119,7 @@ scripts/world/beam.gd     the lantern beam: shape, heat, door charging, lighting
 scripts/world/enemies.gd  rats and the Rat King: hordes, fear of light, burning, rendering
 scripts/world/doors.gd    rows of stained-glass doors (one road)
 scripts/world/lanes.gd    chapels and upgrade chests (three lanes)
-scripts/world/scenery.gd  road, walls, lamps to the record, houses, graveyards, trees, the city backdrop
+scripts/world/scenery.gd  road, walls, lamps to the record, houses, graveyards, district props, the far cathedral and sky
 scripts/world/toon.gd     toon light and the black outline
 scripts/world/effects.gd  sparks, ash, flares, scorch marks, floating text, camera shake
 scripts/world/mesh_kit.gd builds small props (dead trees, lane posts) from primitives
@@ -126,8 +128,8 @@ scripts/ui/game_ui.gd     menu, settings, hero and cart screens, shop, HUD, paus
 tools/balance_bot.gd      headless balance bot
 tools/gen_audio.py        sound and music generator
 tools/models/             scripts that prepare models for the phone (incl. baking animations)
-assets/models/            the models (GLB); env_* are the houses, lamp, wall, fence and graves
-assets/textures/          road, ground and wall textures, the city backdrop
+assets/models/            the models (GLB); env_* line the road, far_* stand far away, boss_* are the bosses
+assets/textures/          road, ground and wall textures, the sky
 assets/                   fonts, SVG icons and interface art, generated sounds
 icon.png                  app icon (1024×1024)
 ```
@@ -141,7 +143,7 @@ icon.png                  app icon (1024×1024)
 
 ## Preparing a new model
 
-Tripo exports heavy models (around 260k triangles) with UV seams that stop a normal simplifier. `tools/models/bake.py` welds the seams, simplifies, unwraps new UVs and bakes the colours from the heavy model into a new texture; `fix_normals.py` adds smooth normals (Godot needs them for lighting):
+Some generators export heavy models (around 260k triangles) with UV seams that stop a normal simplifier. `tools/models/bake.py` welds the seams, simplifies, unwraps new UVs and bakes the colours from the heavy model into a new texture; `fix_normals.py` adds smooth normals (Godot needs them for lighting):
 
 ```
 python3 tools/models/bake.py rat_tripo.glb rat.glb 900 512
@@ -155,7 +157,7 @@ python3 tools/models/vat.py townsman_meshy.glb out townsman Walking,Running 1200
 godot --headless --path . -s tools/models/vat_res.gd -- out/townsman_vat.bin res://assets/models/townsman_vat.res
 ```
 
-For Meshy models that are already light, `slim.py in.glb out.glb 256 --height 1.0` keeps the geometry (and the skeleton, without `--height`), drops normal and roughness maps, shrinks the colour texture and puts the model on the ground.
+For Meshy models that are already light, `slim.py in.glb out.glb 256 --height 1.0` keeps the geometry (and the skeleton, without `--height`), drops normal and roughness maps, shrinks the colour texture and puts the model on the ground. `--width W` and `--length L` size it by the other axes, `--yaw DEG` turns it to face +z first, `--stretch sx,sy,sz` squashes or stretches it at the end.
 
 For models that are already light, `reduce.py in.glb out.glb 1600` simplifies and keeps the original UVs. Needs `trimesh`, `meshoptimizer`, `xatlas`, `scipy`, `Pillow`.
 
@@ -166,7 +168,7 @@ python3 tools/models/reduce.py house_1.glb /tmp/h.glb 2600 0.06
 python3 tools/models/slim.py /tmp/h.glb assets/models/env_house_1.glb 1024 --height 4.8
 ```
 
-Sizes used: house 4.8 and 4.6 m tall, lamp 2.4, fence 1.1, wall segment 1.6 long, graves 1.3 wide.
+Sizes used: house 4.8 and 4.6 m tall, lamp 2.4, fence 1.1, wall segment 1.6 long, graves 1.3 wide; haystack 1.6 tall, farm cart 2.4 long, well 2.2, market stall 2.6 wide, barrels 1.5 wide, crypt 3.2, angel 2.4, saint 2.8, shrine 2.0, dead tree 4.0 tall; far cathedral 30 m, bell tower 26 m. The rat is 1 long with `--stretch 1.6,1.5,1.0`; the Gravebreaker needed `--yaw 41.8` (Meshy made him diagonal).
 
 ## Balance bot
 
@@ -210,7 +212,7 @@ python3 tools/gen_audio.py
 
 ## Credits and licences
 
-- **3D models:** generated for this project from our concept art, then reduced for phones. The rat and the small filler rats are free [Tripo](https://www.tripo3d.ai) models (CC BY 4.0); they are credited in Settings.
+- **3D models:** generated in Meshy for this project from our own pictures, then reduced for phones.
 - Code, interface art, sounds and music: made for this project.
-- App icon, concept art, the road, ground and wall textures and the city backdrop: generated for this project from our own prompts.
+- App icon, concept art, the road, ground and wall textures and the sky: generated for this project from our own prompts.
 - Fonts: [Grenze Gotisch](https://fonts.google.com/specimen/Grenze+Gotisch) by the Grenze Gotisch Project Authors (titles) and [Alegreya Sans](https://fonts.google.com/specimen/Alegreya+Sans) by the Alegreya Sans Project Authors (text), both under the SIL Open Font License 1.1 (see `assets/fonts/FONTS-OFL.txt`).
